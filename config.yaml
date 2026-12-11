@@ -1,0 +1,507 @@
+{
+  "envelopes": {
+    "PEA": {
+      "assets": [
+        {
+          "id": "pea-sp",
+          "name": "Amérique · S&P 500",
+          "signal": "sptr",
+          "support": "ese",
+          "isin": "FR0011550185",
+          "issuer": "https://live.euronext.com/fr/product/etfs/FR0011550185-XPAR",
+          "proxy": "spy",
+          "signal_name": "S&P 500 Total Return USD",
+          "support_name": "BNP Paribas Easy S&P 500"
+        },
+        {
+          "id": "pea-nq",
+          "name": "Amérique · Nasdaq-100",
+          "signal": "xndx",
+          "support": "pust",
+          "isin": "FR0011871110",
+          "issuer": "https://www.amundietf.fr/pdfDocuments/monthly-factsheet/FR0011871110/FRA/FRA/RETAIL/ETF",
+          "alternative": "xndx_yahoo",
+          "proxy": "qqq",
+          "signal_name": "Nasdaq-100 Total Return USD",
+          "support_name": "Amundi PEA Nasdaq-100"
+        },
+        {
+          "id": "pea-asia",
+          "name": "Asie émergente",
+          "signal": "msci",
+          "support": "paasi",
+          "isin": "FR0013412012",
+          "issuer": "https://www.amundietf.be/fr/professionnels/produits/equity/amundi-pea-asie-emergente-msci-emerging-asia-screened-ucits-etf-acc/fr0013412012",
+          "signal_name": "MSCI 753837 Net Total Return USD",
+          "support_name": "Amundi PEA Asie émergente"
+        }
+      ],
+      "refuge": {
+        "id": "pea-refuge",
+        "name": "Refuge · Monétaire EUR",
+        "signal": "obli",
+        "support": "obli",
+        "isin": "FR0013346681",
+        "issuer": "https://www.amundietf.fr/pdfDocuments/monthly-factsheet/FR0013346681/FRA/FRA/RETAIL/ETF",
+        "support_name": "Amundi PEA Euro Court Terme"
+      }
+    },
+    "PER": {
+      "assets": [
+        {
+          "id": "per-sp",
+          "name": "Amérique · S&P 500",
+          "signal": "sptr",
+          "support": "500",
+          "isin": "LU1681048804",
+          "issuer": "https://www.amundietf.fr/pdfDocuments/monthly-factsheet/LU1681048804/FRA/FRA/RETAIL/ETF",
+          "proxy": "spy",
+          "signal_name": "S&P 500 Total Return USD",
+          "support_name": "Amundi S&P 500 UCITS ETF EUR"
+        },
+        {
+          "id": "per-nq",
+          "name": "Amérique · Nasdaq-100",
+          "signal": "xndx",
+          "support": "ust",
+          "isin": "LU1829221024",
+          "issuer": "https://www.amundietf.fr/pdfDocuments/monthly-factsheet/LU1829221024/FRA/FRA/RETAIL/ETF",
+          "alternative": "xndx_yahoo",
+          "proxy": "qqq",
+          "signal_name": "Nasdaq-100 Total Return USD",
+          "support_name": "Amundi Nasdaq-100 II"
+        },
+        {
+          "id": "per-gold",
+          "name": "Or spot",
+          "signal": "spot",
+          "support": "bgfgold",
+          "isin": "LU0171305526",
+          "issuer": "https://www.blackrock.com/uk/individual/en/products/229332/blackrock-world-gold-a2-eur-fund",
+          "signal_name": "XAU/USD",
+          "support_name": "BGF World Gold A2 EUR"
+        },
+        {
+          "id": "per-energy",
+          "name": "Énergie",
+          "signal": "xle",
+          "support": "bgfenergy",
+          "isin": "LU0171301533",
+          "issuer": "https://www.blackrock.com/uk/professionals/en/products/229319/blackrock-world-energy-fund-class-a2",
+          "support_name": "BGF World Energy A2 EUR"
+        },
+        {
+          "id": "per-mining",
+          "name": "Panier de métaux",
+          "signal": "mining",
+          "support": "bgfmining",
+          "isin": "LU0172157280",
+          "issuer": "https://www.blackrock.com/uk/professionals/en/products/229342/blackrock-world-mining-a2-eur-fund",
+          "support_name": "BGF World Mining A2 EUR"
+        }
+      ],
+      "refuge": {
+        "id": "per-refuge",
+        "name": "Refuge · Monétaire EUR",
+        "signal": "csh2",
+        "support": "csh2",
+        "isin": "LU1190417599",
+        "issuer": "https://www.amundietf.fr/pdfDocuments/monthly-factsheet/LU1190417599/FRA/FRA/RETAIL/ETF",
+        "support_name": "Amundi Smart Overnight"
+      }
+    },
+    "CTO": {
+      "assets": [
+        {
+          "id": "cto-gold",
+          "name": "Or",
+          "signal": "gld",
+          "support": "phau",
+          "isin": "JE00B1VS3770",
+          "issuer": "https://www.wisdomtree.eu/fr-fr/products/ucits-etfs-unleveraged-etps/commodities/wisdomtree-physical-gold",
+          "support_name": "WisdomTree Physical Gold"
+        },
+        {
+          "id": "cto-silver",
+          "name": "Argent",
+          "signal": "slv",
+          "support": "phag",
+          "isin": "JE00B1VS3333",
+          "issuer": "https://www.wisdomtree.eu/fr-fr/products/ucits-etfs-unleveraged-etps/commodities/wisdomtree-physical-silver",
+          "support_name": "WisdomTree Physical Silver"
+        },
+        {
+          "id": "cto-oil",
+          "name": "Pétrole",
+          "signal": "uso",
+          "support": "crud",
+          "isin": "GB00B15KXV33",
+          "issuer": "https://www.wisdomtree.eu/fi-fi/products/ucits-etfs-unleveraged-etps/commodities/wisdomtree-wti-crude-oil",
+          "support_name": "WisdomTree WTI Crude Oil"
+        },
+        {
+          "id": "cto-bonds",
+          "name": "Obligations américaines longues",
+          "signal": "tlt",
+          "support": "dtla",
+          "isin": "IE00BFM6TC58",
+          "issuer": "https://www.ishares.com/uk/individual/en/products/297191/ishares-treasury-bond-20yr-ucits-etf-usd-acc-fund",
+          "support_name": "iShares $ Treasury Bond 20+yr"
+        },
+        {
+          "id": "cto-commodities",
+          "name": "Matières premières diversifiées",
+          "signal": "dbc",
+          "support": "cmod",
+          "isin": "IE00BD6FTQ80",
+          "issuer": "https://www.invesco.com/uk/en/financial-products/etfs/invesco-bloomberg-commodity-ucits-etf.html",
+          "support_name": "Invesco Bloomberg Commodity"
+        },
+        {
+          "id": "cto-btc",
+          "name": "Bitcoin",
+          "signal": "btc",
+          "support": "bitc",
+          "isin": "GB00BLD4ZL17",
+          "issuer": "https://coinshares.com/fr/etp/physical-bitcoin/",
+          "support_name": "CoinShares Physical Bitcoin",
+          "fee": 0.0015,
+          "replication": "Physique, sans levier",
+          "support_external": "https://www.justetf.com/en-fr/etf-profile.html?isin=GB00BLD4ZL17"
+        },
+        {
+          "id": "cto-energy",
+          "name": "Énergie",
+          "signal": "xle",
+          "support": "sxle",
+          "isin": "IE00BWBXM492",
+          "issuer": "https://www.ssga.com/ch/fr/intermediary/etfs/state-street-spdr-sp-us-energy-select-sector-ucits-etf-acc-zpde-gy",
+          "support_name": "State Street SPDR US Energy (Acc)"
+        }
+      ],
+      "refuge": {
+        "id": "cto-refuge",
+        "name": "Refuge · T-Bills",
+        "signal": "ib01",
+        "support": "ib01",
+        "isin": "IE00BGSF1X88",
+        "issuer": "https://www.ishares.com/uk/individual/en/products/307243/ishares-treasury-bond-0-1yr-ucits-etf",
+        "support_name": "iShares $ Treasury Bond 0–1yr"
+      }
+    }
+  },
+  "sources": {
+    "500": {
+      "provider": "yahoo",
+      "ticker": "500.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/500.PA/history/"
+    },
+    "sptr": {
+      "provider": "yahoo",
+      "ticker": "^SP500TR",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/%5ESP500TR/history/",
+      "adjustment": "Total Return",
+      "official": "https://www.spglobal.com/spdji/en/indices/equity/sp-500/"
+    },
+    "xndx": {
+      "provider": "fred",
+      "ticker": "NASDAQXNDX",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": false,
+      "adjustment": "Total Return",
+      "url": "https://fred.stlouisfed.org/series/NASDAQXNDX",
+      "official": "https://indexes.nasdaqomx.com/Index/Overview/XNDX"
+    },
+    "xndx_yahoo": {
+      "provider": "yahoo",
+      "ticker": "^XNDX",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/%5EXNDX/history/",
+      "adjustment": "Total Return"
+    },
+    "spy": {
+      "provider": "yahoo",
+      "ticker": "SPY",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/SPY/history/"
+    },
+    "qqq": {
+      "provider": "yahoo",
+      "ticker": "QQQ",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/QQQ/history/"
+    },
+    "gld": {
+      "provider": "yahoo",
+      "ticker": "GLD",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/GLD/history/"
+    },
+    "slv": {
+      "provider": "yahoo",
+      "ticker": "SLV",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/SLV/history/"
+    },
+    "uso": {
+      "provider": "yahoo",
+      "ticker": "USO",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/USO/history/"
+    },
+    "tlt": {
+      "provider": "yahoo",
+      "ticker": "TLT",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/TLT/history/"
+    },
+    "dbc": {
+      "provider": "yahoo",
+      "ticker": "DBC",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/DBC/history/"
+    },
+    "xle": {
+      "provider": "yahoo",
+      "ticker": "XLE",
+      "calendar": "XNYS",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/XLE/history/"
+    },
+    "msci": {
+      "provider": "msci",
+      "ticker": "753837",
+      "calendar": "WEEKDAY",
+      "currency": "USD",
+      "adjusted": false,
+      "adjustment": "Net Total Return",
+      "launch": "2023-07-06",
+      "url": "https://www.msci.com/indexes/index/753837/msci-em-asia-screened-select-ex-thermal-coal-14-india-capped-index"
+    },
+    "spot": {
+      "provider": "xaus",
+      "ticker": "XAUUSD",
+      "calendar": "FX",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://www.xaus.com/api/",
+      "download_url": "https://xaus.com/api/v1/history",
+      "adjustment": "Spot USD · clôtures quotidiennes XAUS"
+    },
+    "copper": {
+      "provider": "yahoo",
+      "ticker": "HG=F",
+      "calendar": "CMES",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/HG%3DF/history/",
+      "expected_calendar": "XNYS"
+    },
+    "silver": {
+      "provider": "yahoo",
+      "ticker": "SI=F",
+      "calendar": "CMES",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/SI%3DF/history/",
+      "expected_calendar": "XNYS"
+    },
+    "platinum": {
+      "provider": "yahoo",
+      "ticker": "PL=F",
+      "calendar": "CMES",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/PL%3DF/history/",
+      "expected_calendar": "XNYS"
+    },
+    "mining": {
+      "provider": "basket",
+      "ticker": "XAU · HG=F · SI=F · PL=F",
+      "calendar": "XPAR",
+      "currency": "USD",
+      "adjusted": false,
+      "components": {
+        "spot": 0.35,
+        "copper": 0.5,
+        "silver": 0.1,
+        "platinum": 0.05
+      },
+      "adjustment": "Indice de portefeuille",
+      "url": null
+    },
+    "btc": {
+      "provider": "yahoo",
+      "ticker": "BTC-USD",
+      "calendar": "UTC24",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/BTC-USD/history/"
+    },
+    "ese": {
+      "provider": "yahoo",
+      "ticker": "ESE.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/ESE.PA/history/"
+    },
+    "pust": {
+      "provider": "yahoo",
+      "ticker": "PUST.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/PUST.PA/history/"
+    },
+    "paasi": {
+      "provider": "yahoo",
+      "ticker": "PAASI.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/PAASI.PA/history/"
+    },
+    "obli": {
+      "provider": "yahoo",
+      "ticker": "OBLI.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/OBLI.PA/history/"
+    },
+    "ust": {
+      "provider": "yahoo",
+      "ticker": "UST.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/UST.PA/history/"
+    },
+    "csh2": {
+      "provider": "euronext",
+      "ticker": "CSH2.PA",
+      "calendar": "XPAR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://live.euronext.com/en/ajax/getChartData/LU1190417599-XPAR/max",
+      "download_url": "https://live.euronext.com/en/ajax/getChartData/LU1190417599-XPAR/max",
+      "adjustment": "Clôture ajustée des fractionnements"
+    },
+    "phau": {
+      "provider": "yahoo",
+      "ticker": "PHAU.MI",
+      "calendar": "XMIL",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/PHAU.MI/history/"
+    },
+    "phag": {
+      "provider": "yahoo",
+      "ticker": "PHAG.MI",
+      "calendar": "XMIL",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/PHAG.MI/history/"
+    },
+    "crud": {
+      "provider": "yahoo",
+      "ticker": "CRUD.MI",
+      "calendar": "XMIL",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/CRUD.MI/history/"
+    },
+    "dtla": {
+      "provider": "yahoo",
+      "ticker": "DTLA.L",
+      "calendar": "XLON",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/DTLA.L/history/"
+    },
+    "cmod": {
+      "provider": "yahoo",
+      "ticker": "CMOD.L",
+      "calendar": "XLON",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/CMOD.L/history/"
+    },
+    "sxle": {
+      "provider": "yahoo",
+      "ticker": "SXLE.L",
+      "calendar": "XLON",
+      "currency": "USD",
+      "adjusted": false,
+      "url": "https://finance.yahoo.com/quote/SXLE.L/history/"
+    },
+    "ib01": {
+      "provider": "yahoo",
+      "ticker": "IB01.L",
+      "calendar": "XLON",
+      "currency": "USD",
+      "adjusted": true,
+      "url": "https://finance.yahoo.com/quote/IB01.L/history/"
+    },
+    "bitc": {
+      "provider": "csv",
+      "ticker": "BITC",
+      "calendar": "XETR",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://live.deutsche-boerse.com/en/etf/coinshares-bitcoin-etp"
+    },
+    "bgfgold": {
+      "provider": "blackrock",
+      "ticker": "LU0171305526",
+      "calendar": "XLUX",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229332&component=fundDownloadV2&userType=intermediaries",
+      "download_url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229332&component=fundDownloadV2&userType=intermediaries"
+    },
+    "bgfenergy": {
+      "provider": "blackrock",
+      "ticker": "LU0171301533",
+      "calendar": "XLUX",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229319&component=fundDownloadV2&userType=intermediaries",
+      "download_url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229319&component=fundDownloadV2&userType=intermediaries"
+    },
+    "bgfmining": {
+      "provider": "blackrock",
+      "ticker": "LU0172157280",
+      "calendar": "XLUX",
+      "currency": "EUR",
+      "adjusted": false,
+      "url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229342&component=fundDownloadV2&userType=intermediaries",
+      "download_url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229342&component=fundDownloadV2&userType=intermediaries"
+    }
+  }
+}

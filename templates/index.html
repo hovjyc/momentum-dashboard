@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="local-token" content="{{ token }}">
+  <title>Momentum Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script defer src="{{ url_for('static', filename='vendor/lightweight-charts.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='charts.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true">↗</span><h1>Momentum Dashboard</h1></div>
+    <div class="header-actions">
+      <details class="settings">
+        <summary>Paramètres</summary>
+        <div class="popover">
+          <h2>Règles de la stratégie</h2>
+          <p>PEA · 3/6/12 mois · volatilité 63 séances, α 0,25 · J+1</p>
+          <p>PER · 6/9/12 mois · J+2</p>
+          <p>CTO · 1/3/6/12 mois · seuil IB01 USD · J+1</p>
+          <p>Momentum positif, cours au-dessus de la MM200 et douze mois d’historique.</p>
+          <div id="approval-list"></div>
+        </div>
+      </details>
+      <button id="refresh" class="primary" type="button">↻ Actualiser</button>
+    </div>
+  </header>
+  <main>
+    <section class="toolbar" aria-label="Période de calcul">
+      <label>Mode <select id="mode">
+        <option value="current" selected>Analyse actuelle</option>
+        <option value="official">Signal mensuel officiel</option>
+        <option value="historical">Historique</option>
+      </select></label>
+      <label>Date du signal <input id="date" type="date" required min="1990-01-01" disabled></label>
+      <div class="date-info"><span>Dernière actualisation</span><strong id="updated">—</strong></div>
+      <a id="archive" hidden>Télécharger l’archive</a>
+    </section>
+    <p id="status" role="status" aria-live="polite">Calcul en cours…</p>
+    <section id="cards" class="cards" aria-label="Sélections par enveloppe"></section>
+    <section class="workspace">
+      <nav class="tabs" aria-label="Enveloppes">
+        <button data-envelope="PEA" aria-pressed="true">PEA</button>
+        <button data-envelope="PER" aria-pressed="false">PER</button>
+        <button data-envelope="CTO" aria-pressed="false">CTO</button>
+      </nav>
+      <div class="section-head">
+        <div><h2 id="asset-title">Cours et MM200</h2><p id="asset-subtitle"></p></div>
+        <label>Série <select id="series-type"><option value="signal">Signal</option><option value="support">Support acheté</option></select></label>
+      </div>
+      <div class="chart-toolbar">
+        <div class="range" aria-label="Période du graphique">
+          <button data-range="1m">1 mois</button><button data-range="3m">3 mois</button>
+          <button data-range="6m">6 mois</button><button data-range="ytd">YTD</button>
+          <button data-range="1y" aria-pressed="true">1 an</button><button data-range="2y">2 ans</button>
+          <button data-range="5y">5 ans</button><button data-range="all">Maximum</button>
+        </div>
+        <label class="inline"><input id="moving-average" type="checkbox" checked> MM200</label>
+        <div class="range" aria-label="Interaction">
+          <button id="measure-mode" aria-pressed="true">Mesure</button><button id="move-mode" aria-pressed="false">Déplacement / zoom</button>
+        </div>
+      </div>
+      <div class="chart-readout"><span id="quote">—</span><span id="visible-return"></span></div>
+      <div id="chart-shell"><div id="chart"></div><div id="chart-empty" hidden></div></div>
+      <div id="measure-value" aria-live="polite"></div>
+      <div class="chart-foot"><span>Glisser pour mesurer. Échap ou double-clic pour effacer.</span><a href="https://www.tradingview.com/" target="_blank" rel="noopener">Graphique par TradingView</a></div>
+      <section class="rank">
+        <div class="section-head"><div><h2>Classement <span id="rank-envelope"></span></h2><p id="threshold"></p></div></div>
+        <div class="table-wrap" tabindex="0" aria-label="Classement détaillé">
+          <table><thead id="rank-head"></thead><tbody id="rank-body"></tbody></table>
+        </div>
+      </section>
+    </section>
+    <section id="audit" class="panel" aria-label="Données et détail des calculs"></section>
+    <details class="panel utilities">
+      <summary>Importer une série CSV et consulter l’état des sources</summary>
+      <form id="import">
+        <label>Série <select name="series">
+          {% for key, spec in series.items() %}
+          <option value="{{ key }}">{{ spec.ticker }} · {{ spec.currency }}{% if spec.adjusted %} · ajusté{% endif %}</option>
+          {% endfor %}
+        </select></label>
+        <label>Fichier <input type="file" name="file" accept=".csv,text/csv" required></label>
+        <label class="inline"><input type="checkbox" name="confirm" required> Je confirme l’identifiant, la devise et le type de clôture.</label>
+        <button type="submit">Importer</button>
+      </form>
+      <p>Colonnes <code>date,close</code>, dates AAAA-MM-JJ, point décimal. <code>available_at</code> est facultatif.</p>
+      <ul id="source-errors"></ul>
+    </details>
+  </main>
+</body>
+</html>
+
