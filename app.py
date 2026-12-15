@@ -67,7 +67,7 @@ def create_app(root=None, clock=None):
         payload = request.get_json()
         mode = payload.get("mode", "current")
         requested = date.fromisoformat(payload["date"]) if payload.get("date") else None
-        return jsonify(dashboard.calculate(mode, requested, now(), payload.get("include_bitcoin") is True))
+        return jsonify(dashboard.calculate(mode, requested, now(), payload.get("include_bitcoin") is not False))
 
     @app.post("/api/chart-preference")
     def chart_preference():
@@ -107,6 +107,8 @@ def create_app(root=None, clock=None):
     def archive(day):
         key = date.fromisoformat(day).isoformat()
         file = dashboard.archive_path(key)
+        if not file.exists():
+            file = dashboard.paths["signals"] / f"{key}-{STRATEGY.lower()}.json"
         if not file.exists():
             file = dashboard.paths["signals"] / f"{key}-g.json"
         if not file.exists():

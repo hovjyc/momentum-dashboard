@@ -167,8 +167,7 @@
           "support_name": "CoinShares Physical Bitcoin",
           "fee": 0.0015,
           "replication": "Physique, sans levier",
-          "support_external": "https://www.justetf.com/en-fr/etf-profile.html?isin=GB00BLD4ZL17",
-          "simulation_only": true
+          "support_external": "https://www.justetf.com/en-fr/etf-profile.html?isin=GB00BLD4ZL17"
         },
         {
           "id": "cto-energy",

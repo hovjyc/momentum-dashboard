@@ -8,7 +8,7 @@ import pandas as pd
 import yaml
 
 from . import sources
-from .data import (PARIS, atomic, calendar, closed_frame, execution,
+from .data import (PARIS, UTC, atomic, calendar, closed_frame, execution,
                    load_json, observations, resolve_date, save_json, validate)
 from .indicators import MA_WINDOWS, metrics, portfolio
 from .strategy import RULES, STRATEGY, classify
@@ -65,7 +65,7 @@ class Dashboard:
                 with self.lock:
                     clean, _ = closed_frame(downloaded, spec, now)
                     if spec["provider"] == "yahoo":
-                        today = pd.Timestamp(now.astimezone(PARIS).date())
+                        today = pd.Timestamp(quote_day(spec, now))
                         if today in downloaded.index and market_open(spec, now):
                             self.intraday[key] = (today, float(downloaded.at[today, "close"]), timestamp)
                         else:
@@ -188,7 +188,7 @@ class Dashboard:
                     info["intraday_at"] = min(intraday_times)
                 result = portfolio(aligned, spec["components"], dates), info, issues
         else:
-            manual_before = cutoff.astimezone(PARIS).date() if live else None
+            manual_before = quote_day(spec, cutoff) if live else None
             frame, info = self.load_series(key, manual_before=manual_before)
             prices, issues = observations(frame, spec, cutoff)
             live_key = key
@@ -279,14 +279,15 @@ class Dashboard:
                 "components": [{**self.specs[part], "weight": weight}
                                for part, weight in spec.get("components", {}).items()]}
 
-    def calculate(self, mode, requested, now, include_bitcoin=False):
+    def calculate(self, mode, requested, now, include_bitcoin=True):
+        include_bitcoin = mode != "historical" or include_bitcoin
         day, cutoff = resolve_date(mode, requested, now)
         with self.lock:
             envelopes, memo, charts = {}, {}, {}
             for name, assets in self.config["envelopes"].items():
                 rows = [self.asset_row(asset, name, day, cutoff, mode, memo, charts)
                         for asset in assets["assets"]
-                        if not asset.get("simulation_only") or (mode == "historical" and include_bitcoin)]
+                        if asset["id"] != "cto-btc" or include_bitcoin]
                 refuge = self.asset_row(assets["refuge"], name, day, cutoff, mode, memo, charts, True)
                 result = classify(name, rows, refuge)
                 winner = next((row for row in result["rows"] if row["id"] == result["winner"]), None)
@@ -299,14 +300,14 @@ class Dashboard:
             refresh = load_json(self.paths["cache"] / "refresh.json", {})
             result = {"mode": mode, "day": day.isoformat(), "cutoff": cutoff.isoformat(), "rules": RULES, "strategy": STRATEGY,
                       "refresh": refresh, "envelopes": envelopes, "charts": charts,
-                      "include_bitcoin": mode == "historical" and include_bitcoin,
+                      "include_bitcoin": include_bitcoin,
                       "chart_preferences": self.chart_preferences()}
             if mode == "official":
                 self.archive(result)
         return result
 
     def archive_path(self, day):
-        return self.paths["signals"] / f"{day}-{STRATEGY.lower()}.json"
+        return self.paths["signals"] / f"{day}-{STRATEGY.lower()}-btc.json"
 
     def archive(self, result):
         path = self.archive_path(result["day"])
@@ -328,11 +329,17 @@ def same_index_levels(primary, secondary):
     return not overlap.empty and (overlap.iloc[:, 1].div(overlap.iloc[:, 0]).sub(1).abs() <= .0001).all()
 
 
+def quote_day(spec, now):
+    return now.astimezone(UTC if spec["calendar"] == "UTC24" else PARIS).date()
+
+
 def market_open(spec, now):
-    if spec["calendar"] in {"UTC24", "FX", "WEEKDAY"}:
+    if spec["calendar"] == "UTC24":
+        return True
+    if spec["calendar"] in {"FX", "WEEKDAY"}:
         return False
     market = calendar(spec["calendar"])
-    day = pd.Timestamp(now.astimezone(PARIS).date())
+    day = pd.Timestamp(quote_day(spec, now))
     return market.is_session(day) and market.session_open(day) <= now < market.session_close(day)
 
 

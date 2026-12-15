@@ -80,12 +80,12 @@ def test_app_start_api_and_archive(tmp_path):
     assert result.status_code == 200
     assert result.json["mode"] == "current"
     assert result.json["day"] == "2026-12-11"
-    assert "cto-btc" not in {row["id"] for row in result.json["envelopes"]["CTO"]["rows"]}
+    assert "cto-btc" in {row["id"] for row in result.json["envelopes"]["CTO"]["rows"]}
     assert "cto-eafe" in {row["id"] for row in result.json["envelopes"]["CTO"]["rows"]}
     simulated = client.post("/api/calculate",
-                            json={"mode": "historical", "date": "2026-12-11", "include_bitcoin": True},
+                            json={"mode": "historical", "date": "2026-12-11", "include_bitcoin": False},
                             headers={"X-Local-Token": token})
-    assert "cto-btc" in {row["id"] for row in simulated.json["envelopes"]["CTO"]["rows"]}
+    assert "cto-btc" not in {row["id"] for row in simulated.json["envelopes"]["CTO"]["rows"]}
     assert all(value["winner"] is None for value in result.json["envelopes"].values())
     legacy = tmp_path / "data" / "signals" / "2026-11-30.json"
     legacy.parent.mkdir(parents=True, exist_ok=True)
@@ -93,6 +93,7 @@ def test_app_start_api_and_archive(tmp_path):
     assert client.get("/api/archive/2026-11-30").json == {"legacy": True}
     official = client.post("/api/calculate", json={"mode": "official"}, headers={"X-Local-Token": token})
     assert official.status_code == 200
+    assert "cto-btc" in {row["id"] for row in official.json["envelopes"]["CTO"]["rows"]}
     assert client.get("/api/archive/2026-11-30").json["strategy"] == "I"
     assert legacy.read_text(encoding="utf-8") == '{"legacy":true}'
     assert client.get("/", headers={"Host": "outside.example"}).status_code == 400

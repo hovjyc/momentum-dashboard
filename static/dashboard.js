@@ -140,7 +140,8 @@ function renderTable(row) {
   const voters = result.rules[envelope].voters;
   const months = voters ? [1, ...voters] : result.rules[envelope].months;
   const {windows, gapLabel} = trendDisplay(envelope, row.metrics);
-  $("rank-envelope").textContent = envelope + (voters && result.include_bitcoin ? " · Simulation avec Bitcoin" : "");
+  $("rank-envelope").textContent = envelope + (voters && result.mode === "historical" && !result.include_bitcoin ?
+    " · Simulation sans Bitcoin" : "");
   $("threshold").textContent = voters ? "Seuils IB01 USD · " + voters.map(month =>
     "1/" + month + " " + format.percent(group.thresholds[month])).join(" · ") : "";
   const scoreHeadings = voters ? [...voters.map(month => "Vote 1/" + month), "Voix"] :
@@ -353,7 +354,7 @@ async function calculate() {
   try {
     const historical = mode.value === "historical";
     const payload = {mode: mode.value, date: historical ? $("date").value : null,
-                     include_bitcoin: historical && $("include-bitcoin").checked};
+                     include_bitcoin: !historical || !$("exclude-bitcoin").checked};
     const data = await post("calculate", payload);
     if (id !== sequence) return;
     if (!result) chartPreferences = data.chart_preferences || {};
@@ -384,7 +385,7 @@ mode.addEventListener("change", () => {
   else calculate();
 });
 $("date").addEventListener("change", () => { if ($("date").validity.valid) calculate(); });
-$("include-bitcoin").addEventListener("change", () => { assetId = null; calculate(); });
+$("exclude-bitcoin").addEventListener("change", () => { assetId = null; calculate(); });
 document.querySelectorAll("[data-average]").forEach(input => {
   input.addEventListener("change", () => saveChartPreference(chart.visibleAverages()));
 });
