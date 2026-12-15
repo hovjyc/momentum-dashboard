@@ -17,11 +17,14 @@
       <details class="settings">
         <summary>Paramètres</summary>
         <div class="popover">
-          <h2>Règles de la stratégie</h2>
-          <p>PEA · 3/6/12 mois · volatilité 63 séances, α 0,25 · J+1</p>
-          <p>PER · 6/9/12 mois · J+2</p>
-          <p>CTO · 1/3/6/12 mois · seuil IB01 USD · J+1</p>
-          <p>Momentum positif, cours au-dessus de la MM200 et douze mois d’historique.</p>
+          <h2>Règles de la variante {{ strategy }}</h2>
+          {% for name, rule in rules.items() %}
+          <p>{{ name }} · {% if rule.voters %}Vote {% for month in rule.voters %}1/{{ month }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ rule.months | join('/') }} mois{% endif %} ·
+            {{ ('MM' ~ rule.trend[0]) if rule.trend[0] else 'Cours' }} &gt; MM{{ rule.trend[1] }}
+            {% if rule.alpha %} · volatilité 63 séances, α 0,25{% endif %}
+            {% if name == 'CTO' %} · seuil IB01 USD{% endif %} · J+{{ rule.delay }}</p>
+          {% endfor %}
+          <p>Momentum strictement positif et douze mois d’historique requis.</p>
           <div id="approval-list"></div>
         </div>
       </details>
@@ -36,6 +39,7 @@
         <option value="historical">Historique</option>
       </select></label>
       <label>Date du signal <input id="date" type="date" required min="1990-01-01" disabled></label>
+      <label id="simulation-control" hidden><input type="checkbox" id="include-bitcoin"> Simulation avec Bitcoin</label>
       <div class="date-info"><span>Dernière actualisation</span><strong id="updated">—</strong></div>
       <a id="archive" hidden>Télécharger l’archive</a>
     </section>
@@ -48,7 +52,7 @@
         <button data-envelope="CTO" aria-pressed="false">CTO</button>
       </nav>
       <div class="section-head">
-        <div><h2 id="asset-title">Cours et MM200</h2><p id="asset-subtitle"></p></div>
+        <div><h2 id="asset-title">Cours et moyennes mobiles</h2><p id="asset-subtitle"></p></div>
         <label>Série <select id="series-type"><option value="signal">Signal</option><option value="support">Support acheté</option></select></label>
       </div>
       <div class="chart-toolbar">
@@ -58,19 +62,26 @@
           <button data-range="1y" aria-pressed="true">1 an</button><button data-range="2y">2 ans</button>
           <button data-range="5y">5 ans</button><button data-range="all">Maximum</button>
         </div>
-        <label class="inline"><input id="moving-average" type="checkbox" checked> MM200</label>
+        <div class="range" role="group" aria-label="Moyennes mobiles du graphique">
+          {% for window in ma_windows %}
+          <label class="inline"><input type="checkbox" data-average="{{ window }}"
+            data-default-envelopes="{% for name, rule in rules.items() if window in rule.trend %}{{ name }} {% endfor %}"{% if window in rules.PEA.trend %} checked{% endif %}> MM{{ window }}</label>
+          {% endfor %}
+          <button type="button" id="reset-averages">Rétablir les courbes par défaut</button>
+        </div>
         <div class="range" aria-label="Interaction">
           <button id="measure-mode" aria-pressed="true">Mesure</button><button id="move-mode" aria-pressed="false">Déplacement / zoom</button>
         </div>
       </div>
       <div class="chart-readout"><span id="quote">—</span><span id="visible-return"></span></div>
+      <ul id="chart-legend" class="chart-legend" aria-label="Légende des courbes" hidden></ul>
       <div id="chart-shell"><div id="chart"></div><div id="chart-empty" hidden></div></div>
       <div id="measure-value" aria-live="polite"></div>
       <div class="chart-foot"><span>Glisser pour mesurer. Échap ou double-clic pour effacer.</span><a href="https://www.tradingview.com/" target="_blank" rel="noopener">Graphique par TradingView</a></div>
       <section class="rank">
         <div class="section-head"><div><h2>Classement <span id="rank-envelope"></span></h2><p id="threshold"></p></div></div>
         <div class="table-wrap" tabindex="0" aria-label="Classement détaillé">
-          <table><thead id="rank-head"></thead><tbody id="rank-body"></tbody></table>
+          <table class="ranking-table"><thead id="rank-head"></thead><tbody id="rank-body"></tbody></table>
         </div>
       </section>
     </section>

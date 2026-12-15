@@ -12,11 +12,15 @@ Depuis PowerShell, `.\launch.bat --port 8766` choisit un autre port. `--no-brows
 
 ## Consulter les signaux
 
-- **Analyse actuelle** est le mode sélectionné à l’ouverture. Elle calcule les scores sur les dernières clôtures exploitables en cache ; **Actualiser** interroge les fournisseurs et recalcule les trois enveloppes. Ce résultat ne constitue pas un signal d’arbitrage mensuel.
+La variante I applique au PEA le composite 2/3/6/12 mois et MM21 > MM175, avec l’ajustement de volatilité α = 0,25. Le PER utilise 6/9/12 mois et MM15 > MM225. Le CTO vote entre les composites 1/8, 1/9 et 1/10 mois. Chaque votant exige un score positif, supérieur au composite équivalent d’IB01, ainsi que MM40 > MM275. Le plus grand nombre de voix l’emporte, puis le rang moyen. Un actif non admissible reçoit un rang de pénalité après le dernier rang possible du refuge ; une égalité restante suit l’ordre fixe de la configuration.
+
+Les cases enregistrent les courbes choisies pour chaque couple enveloppe/actif. Le bouton de rétablissement revient aux courbes de l’enveloppe. Bitcoin est disponible seulement en mode Historique, via la case de simulation. Le MSCI EAFE 990300 NETR USD est le signal, avec un support UCITS à sélectionner. Placer les deux historiques de référence dans Dropbox/Finance ou indiquer leur dossier via la variable MOMENTUM_FINANCE_DIR. L’export MSCI local est prolongé par le cache officiel. Le mode Historique utilise le proxy Kenneth French avant le 29 décembre 2000, lorsque son fichier est disponible.
+
+- **Analyse actuelle** est le mode sélectionné à l’ouverture. Le cache s’affiche d’abord, puis les fournisseurs sont interrogés à l’ouverture et toutes les cinq minutes si l’onglet est visible. Les cours Yahoo disponibles pendant la séance sont indicatifs et peuvent être différés. Les sources quotidiennes restent à leur dernière publication. **Actualiser** recharge les historiques. Les cotations en séance ne participent qu’à l’Analyse actuelle.
 - **Signal mensuel officiel** ouvre la dernière séance d’Euronext Paris du mois précédent et archive le résultat. **Historique** calcule à la date sélectionnée. L’heure de coupure s’affiche en haut du tableau.
-- Les cartes et onglets donnent accès au classement. Cliquer sur une ligne pour voir son historique, les sources et les cours exacts utilisés pour chaque horizon. Le sélecteur **Série** bascule entre signal et support acheté avec leurs propres cours et MM200.
+- Les cartes et onglets donnent accès au classement. Cliquer sur une ligne pour voir son historique, les sources et les cours exacts utilisés pour chaque horizon. Le sélecteur **Série** bascule entre signal et support acheté avec leurs propres cours et moyennes mobiles.
 - En mode **Mesure**, maintenir le clic gauche et glisser sur le graphique. La variation se calcule entre les deux observations sélectionnées sur le graphique et reste affichée après relâchement. Échap ou un double-clic efface la mesure. **Déplacement / zoom** active les gestes de navigation.
-- **Télécharger l’archive** exporte le résultat officiel et ses séries à la coupure. Une enveloppe incomplète peut être complétée lors d’une actualisation. Une enveloppe déjà complète est conservée dans l’archive de ce mois. La vue recalcule avec les données et validations courantes.
+- **Télécharger l’archive** exporte le résultat officiel et ses séries à la coupure. Une enveloppe incomplète peut être complétée lors d’une actualisation. Une enveloppe déjà complète est conservée dans l’archive de ce mois. La vue recalcule avec les données et validations courantes. Les archives de la variante I portent le suffixe -i.json, en parallèle des archives précédentes.
 
 ## Données, imports et limites de couverture
 

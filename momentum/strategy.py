@@ -1,9 +1,12 @@
 """Classement et statut des enveloppes."""
 
+STRATEGY = "I"
+CTO_VOTERS = (8, 9, 10)
 RULES = {
-    "PEA": {"months": (3, 6, 12), "alpha": .25, "delay": 1},
-    "PER": {"months": (6, 9, 12), "alpha": 0, "delay": 2},
-    "CTO": {"months": (1, 3, 6, 12), "alpha": 0, "delay": 1},
+    "PEA": {"months": (2, 3, 6, 12), "alpha": .25, "delay": 1, "trend": (21, 175)},
+    "PER": {"months": (6, 9, 12), "alpha": 0, "delay": 2, "trend": (15, 225)},
+    "CTO": {"months": (1, *CTO_VOTERS, 12), "voters": CTO_VOTERS,
+            "alpha": 0, "delay": 1, "trend": (40, 275)},
 }
 
 
@@ -15,17 +18,27 @@ def score_for(raw, volatility, alpha):
     return raw / volatility ** alpha if volatility and volatility > 0 else None
 
 
-def exclusions(metrics, score, threshold=None, compare_refuge=False):
+def trend_values(metrics, trend):
+    short, long = trend
+    return metrics["price" if short is None else f"mm{short}"], metrics[f"mm{long}"]
+
+
+def exclusions(metrics, score, threshold=None, compare_refuge=False, trend=(None, 200)):
     reasons = []
     raw = metrics["raw"]
     if raw is None:
         reasons.append("Douze mois d’historique requis")
     elif raw <= 0:
         reasons.append("Momentum brut inférieur ou égal à zéro")
-    if metrics["mm200"] is None:
-        reasons.append("MM200 indisponible")
-    elif metrics["gap"] <= 0:
-        reasons.append("Cours inférieur ou égal à la MM200")
+    short, long = trend
+    left, right = trend_values(metrics, trend)
+    left_label = "Cours" if short is None else f"MM{short}"
+    if left is None or right is None:
+        reasons.extend(f"{label} indisponible" for value, label in
+                       ((left, left_label), (right, f"MM{long}")) if value is None)
+    elif left <= right:
+        comparison = "inférieur ou égal" if short is None else "inférieure ou égale"
+        reasons.append(f"{left_label} {comparison} à la MM{long}")
     if raw is not None and score is None:
         reasons.append("Volatilité inutilisable")
     if compare_refuge:
@@ -37,29 +50,85 @@ def exclusions(metrics, score, threshold=None, compare_refuge=False):
 
 
 def classify(envelope, rows, refuge):
-    alpha = RULES[envelope]["alpha"]
-    threshold = refuge["metrics"]["raw"] if envelope == "CTO" else None
+    if envelope == "CTO":
+        return classify_cto(rows, refuge)
+    rules = RULES[envelope]
     issues = []
     for row in rows:
         m = row["metrics"]
-        row["score"] = score_for(m["raw"], m["volatility"], alpha)
-        row["reasons"] = exclusions(m, row["score"], threshold, envelope == "CTO")
-        if m["raw"] is None or m["mm200"] is None or row["score"] is None:
-            row["issues"].extend(reason for reason in row["reasons"] if reason in (
-                "Douze mois d’historique requis", "MM200 indisponible", "Volatilité inutilisable"))
+        row["score"] = score_for(m["raw"], m["volatility"], rules["alpha"])
+        row["reasons"] = exclusions(m, row["score"], trend=rules["trend"])
+        if m["raw"] is None or None in trend_values(m, rules["trend"]) or row["score"] is None:
+            row["issues"].extend(reason for reason in row["reasons"] if
+                                 (reason.endswith(" indisponible") and reason != "Composite IB01 indisponible")
+                                 or reason in ("Douze mois d’historique requis", "Volatilité inutilisable"))
         row["issues"] = list(dict.fromkeys(row["issues"]))
-        row["eligible"] = None if row["issues"] or (envelope == "CTO" and refuge["issues"]) else not row["reasons"]
+        row["eligible"] = None if row["issues"] else not row["reasons"]
         if row["issues"]:
             issues.append(row["name"])
     rows.sort(key=lambda row: (row["score"] is None, -(row["score"] or 0)))
-    if envelope == "CTO" and (refuge["issues"] or threshold is None):
-        issues.append(refuge["name"])
-    refuge.update(score=threshold, eligible=None, reasons=["Refuge"], role="refuge")
+    refuge.update(score=None, eligible=None, reasons=["Refuge"], role="refuge")
     winner = None if issues else next((row for row in rows if row["eligible"]), refuge)
     return {
         "rows": [*rows, refuge], "winner": winner["id"] if winner else None,
-        "issues": issues, "threshold": threshold,
+        "issues": issues, "threshold": None,
         "reason": ("Signal incomplet" if issues else "Aucun candidat admissible" if winner is refuge
                    else "Meilleur score admissible"),
     }
 
+
+
+def cto_composites(metrics):
+    def value(month):
+        return metrics["returns"].get(month, {}).get("value")
+
+    first = value(1)
+    scores = {}
+    for month in CTO_VOTERS:
+        last = value(month)
+        scores[month] = (first + last) / 2 if first is not None and last is not None else None
+    return scores
+
+
+def classify_cto(rows, refuge):
+    thresholds = cto_composites(refuge["metrics"])
+    if any(value is None for value in thresholds.values()):
+        refuge["issues"].append("Composites IB01 indisponibles")
+    for row in [*rows, refuge]:
+        row.update(scores=cto_composites(row["metrics"]), ranks={}, votes=0, reasons=[], voter_reasons={}, score=None)
+    refuge.update(eligible=None, reasons=["Refuge"], role="refuge")
+    for row in rows:
+        m = row["metrics"]
+        full_year = m["returns"].get(12, {}).get("start") is not None
+        for month, score in row["scores"].items():
+            check = {**m, "raw": score if full_year else None}
+            reasons = exclusions(check, score, thresholds[month], True, RULES["CTO"]["trend"])
+            row["voter_reasons"][month] = reasons
+            if reasons:
+                row["reasons"].append(f"1/{month} · " + " · ".join(reasons))
+            row["ranks"][month] = None
+        if full_year and None in trend_values(m, RULES["CTO"]["trend"]):
+            row["issues"].append("Historique insuffisant pour les moyennes mobiles du CTO")
+    issues = [row["name"] for row in [*rows, refuge] if row["issues"]]
+    penalty = len(rows) + 2
+    for month in CTO_VOTERS:
+        eligible = sorted(
+            (row for row in rows if not row["issues"] and
+             not row["voter_reasons"][month]),
+            key=lambda row: -row["scores"][month],
+        )
+        for rank, row in enumerate([*eligible, refuge], 1):
+            row["ranks"][month] = rank
+        if not issues:
+            (eligible[0] if eligible else refuge)["votes"] += 1
+    for row in [*rows, refuge]:
+        row["rank_mean"] = sum(rank if rank is not None else penalty
+                               for rank in row["ranks"].values()) / len(CTO_VOTERS)
+    for row in rows:
+        row["eligible"] = None if row["issues"] or refuge["issues"] else any(
+            rank is not None for rank in row["ranks"].values())
+    ranked = sorted([*rows, refuge], key=lambda row: (-row["votes"], row["rank_mean"]))
+    winner = None if issues else ranked[0]
+    return {"rows": ranked, "winner": winner["id"] if winner else None,
+            "issues": issues, "thresholds": thresholds,
+            "reason": "Signal incomplet" if issues else "Vainqueur du vote CTO"}

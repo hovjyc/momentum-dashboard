@@ -167,7 +167,8 @@
           "support_name": "CoinShares Physical Bitcoin",
           "fee": 0.0015,
           "replication": "Physique, sans levier",
-          "support_external": "https://www.justetf.com/en-fr/etf-profile.html?isin=GB00BLD4ZL17"
+          "support_external": "https://www.justetf.com/en-fr/etf-profile.html?isin=GB00BLD4ZL17",
+          "simulation_only": true
         },
         {
           "id": "cto-energy",
@@ -177,6 +178,13 @@
           "isin": "IE00BWBXM492",
           "issuer": "https://www.ssga.com/ch/fr/intermediary/etfs/state-street-spdr-sp-us-energy-select-sector-ucits-etf-acc-zpde-gy",
           "support_name": "State Street SPDR US Energy (Acc)"
+        },
+        {
+          "id": "cto-eafe",
+          "name": "MSCI EAFE",
+          "signal": "eafe",
+          "support": null,
+          "support_name": "Support UCITS à sélectionner"
         }
       ],
       "refuge": {
@@ -212,6 +220,7 @@
     "xndx": {
       "provider": "fred",
       "ticker": "NASDAQXNDX",
+      "exact_tail": "xndx_yahoo",
       "calendar": "XNYS",
       "currency": "USD",
       "adjusted": false,
@@ -502,6 +511,15 @@
       "adjusted": false,
       "url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229342&component=fundDownloadV2&userType=intermediaries",
       "download_url": "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ONE&targetSite=uk-one&locale=en_GB&portfolioId=229342&component=fundDownloadV2&userType=intermediaries"
+    },
+    "eafe": {
+      "provider": "msci",
+      "ticker": "990300",
+      "calendar": "WEEKDAY",
+      "currency": "USD",
+      "adjusted": false,
+      "adjustment": "Net Total Return",
+      "url": "https://www.msci.com/indexes/index/990300"
     }
   }
 }

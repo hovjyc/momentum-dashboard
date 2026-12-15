@@ -10,7 +10,14 @@ import pandas as pd
 import pytest
 
 from momentum.indicators import metrics
-from momentum.strategy import RULES, exclusions, score_for
+from momentum.strategy import exclusions, score_for
+
+
+REFERENCE_111 = {
+    "PEA": {"months": (3, 6, 12), "alpha": .25},
+    "PER": {"months": (6, 9, 12), "alpha": 0},
+    "CTO": {"months": (1, 3, 6, 12), "alpha": 0},
+}
 
 
 def test_reference_111(tmp_path, monkeypatch):
@@ -44,7 +51,7 @@ def test_reference_111(tmp_path, monkeypatch):
     for (period, name), group in expected.groupby(["period", "env"], sort=False):
         bounds = next(item for item in scope["periods"] if item[0] == period)
         inputs = scope["data"](bounds, name, False)
-        rules = RULES[name]
+        rules = REFERENCE_111[name]
         history = {}
         for label, series in inputs["signals"].items():
             series = series.dropna().sort_index()

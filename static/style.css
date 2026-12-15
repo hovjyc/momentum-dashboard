@@ -53,6 +53,14 @@ input[type=checkbox] { accent-color: var(--blue); }
 .range button[aria-pressed=true] { background: #253953; border-color: #35547b; color: var(--blue); }
 .chart-readout, .chart-foot, #measure-value { padding: 4px 18px; font-size: .82rem; color: var(--muted); }
 .chart-readout { min-height: 32px; justify-content: space-between; }
+.chart-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px;
+  margin: 0; padding: 3px 18px 8px; font-size: .79rem; list-style: none;
+}
+.chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend li::before {
+  content: ""; width: 18px; height: 0; border-top: 2px solid var(--series-color);
+}
 #chart-shell { margin: 0 11px; position: relative; }
 #chart { height: clamp(245px, 36vh, 500px); user-select: none; }
 #chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; background: #121b26c9; }
@@ -67,7 +75,7 @@ input[type=checkbox] { accent-color: var(--blue); }
 table { width: 100%; border-collapse: collapse; font-size: .81rem; font-variant-numeric: tabular-nums; }
 th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #263648ad; vertical-align: middle; }
 th { color: var(--muted); font-weight: 550; white-space: nowrap; background: #101923; }
-td.num { text-align: right; white-space: nowrap; }
+td.num, .ranking-table th.num { text-align: right; white-space: nowrap; }
 th.metric-column { color: #d7e5fa; background: #19283a; }
 .metric-positive { color: var(--green); font-weight: 700; }
 .metric-negative { color: var(--red); font-weight: 700; }
@@ -78,6 +86,22 @@ tr.active { outline: 1px solid #7396c2; outline-offset: -1px; }
 #rank-body tr { cursor: pointer; }
 #rank-body tr:hover { background: #20304a; }
 #rank-body tr td:first-child { min-width: 133px; font-weight: 600; }
+.ranking-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.ranking-table th, .ranking-table td { padding: 8px; }
+.ranking-table :is(th, td):first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--surface);
+  box-shadow: 1px 0 var(--edge);
+}
+.ranking-table thead th:first-child { background: #101923; }
+.ranking-table tr.winner td:first-child { background: #16302b; }
+#rank-body tr:hover td:first-child { background: #20304a; }
+.ranking-table td:first-child, .ranking-table td:nth-child(3) { max-width: 12rem; }
+.ranking-table td:nth-child(2), .ranking-table .rank-date { white-space: nowrap; }
+.ranking-table td.rank-reason {
+  width: clamp(20rem, 34vw, 36rem); max-width: clamp(20rem, 34vw, 36rem);
+  line-height: 1.4; overflow-wrap: anywhere;
+}
+.rank .table-wrap:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .badge { display: inline-block; padding: 3px 7px; border-radius: 5px; background: #243245; white-space: nowrap; font-size: .74rem; }
 .panel { padding: 16px 18px; }
 #links, .audit-links { display: flex; gap: 9px 18px; align-items: center; flex-wrap: wrap; margin: 10px 0; }

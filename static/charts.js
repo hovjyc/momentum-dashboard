@@ -5,7 +5,7 @@ function measurePrices(first, last) {
           relative: last.value / first.value - 1};
 }
 
-if (typeof module !== "undefined") module.exports = {measurePrices};
+if (typeof module !== "undefined") module.exports = {measurePrices, createMomentumChart};
 
 function createMomentumChart(elements, format) {
   const box = elements.chart;
@@ -13,7 +13,7 @@ function createMomentumChart(elements, format) {
   if (!window.LightweightCharts) {
     empty.textContent = "Le fichier Lightweight Charts est introuvable.";
     empty.hidden = false;
-    return {setData() {}};
+    return {setData() {}, setEnvelope() {}, visibleAverages() { return []; }};
   }
   const lib = window.LightweightCharts;
   const chart = lib.createChart(box, {
@@ -25,12 +25,25 @@ function createMomentumChart(elements, format) {
     localization: {locale: "fr-FR"},
     handleScroll: false, handleScale: false,
   });
+  const priceColor = "#91beff";
   const price = chart.addSeries(lib.AreaSeries, {
-    lineColor: "#91beff", topColor: "rgba(120,176,255,.32)", bottomColor: "rgba(120,176,255,.015)",
+    lineColor: priceColor, topColor: "rgba(120,176,255,.32)", bottomColor: "rgba(120,176,255,.015)",
     lineWidth: 2, priceLineVisible: false,
   });
-  const average = chart.addSeries(lib.LineSeries, {
-    color: "#ffcb81", lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+  const colors = {15: "#f7e478", 21: "#ffab91", 40: "#f58ed3", 175: "#b894ff",
+                  200: "#ffcb81", 225: "#73d9b3", 250: "#80d9ee", 275: "#a9da7f"};
+  const averages = Array.from(elements.averages, input => {
+    const period = input.dataset.average;
+    const series = chart.addSeries(lib.LineSeries, {
+      color: colors[period], lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+      visible: input.checked,
+    });
+    input.addEventListener("change", () => {
+      series.applyOptions({visible: input.checked});
+      describe(quotePoint);
+      renderLegend();
+    });
+    return {input, series, key: "mm" + period, color: colors[period], hasPoints: false};
   });
   const scale = chart.timeScale();
   const overlay = document.createElement("div");
@@ -45,15 +58,33 @@ function createMomentumChart(elements, format) {
   let measure = true;
   let range = "1y";
   let currency = "";
+  let quotePoint = null;
 
   function describe(point) {
+    quotePoint = point;
     if (!point) {
       elements.quote.textContent = "—";
       return;
     }
     const units = currency ? " " + currency : "";
-    elements.quote.textContent = format.date(point.time) + " · " + format.number(point.value) + units +
-      " · MM200 " + format.number(point.mm200) + (point.mm200 === null ? "" : units);
+    const levels = averages.filter(({input}) => input.checked).map(({key}) =>
+      key.toUpperCase() + " " + format.number(point[key]) + (point[key] == null ? "" : units));
+    elements.quote.textContent = [format.date(point.time), format.number(point.value) + units, ...levels].join(" · ");
+  }
+
+  function renderLegend() {
+    const legend = elements.legend;
+    if (!legend) return;
+    legend.hidden = points.length === 0;
+    const entries = [{label: "Cours", color: priceColor}, ...averages
+      .filter(({input, hasPoints}) => input.checked && hasPoints)
+      .map(({key, color}) => ({label: key.toUpperCase(), color}))];
+    legend.replaceChildren(...entries.map(({label, color}) => {
+      const item = document.createElement("li");
+      item.textContent = label;
+      item.style.setProperty("--series-color", color);
+      return item;
+    }));
   }
 
   function signed(value, formatter) {
@@ -162,7 +193,6 @@ function createMomentumChart(elements, format) {
   document.querySelectorAll("[data-range]").forEach(button => {
     button.addEventListener("click", () => setRange(button.dataset.range));
   });
-  elements.average.addEventListener("change", () => average.applyOptions({visible: elements.average.checked}));
   function mode(value) {
     measure = value;
     chart.applyOptions({handleScroll: !value, handleScale: !value});
@@ -175,6 +205,18 @@ function createMomentumChart(elements, format) {
   mode(true);
 
   return {
+    visibleAverages() {
+      return averages.filter(({input}) => input.checked).map(({input}) => Number(input.dataset.average));
+    },
+    setEnvelope(name, periods) {
+      for (const {input, series} of averages) {
+        input.checked = periods == null ? input.dataset.defaultEnvelopes.trim().split(/\s+/).includes(name) :
+          periods.includes(Number(input.dataset.average));
+        series.applyOptions({visible: input.checked});
+      }
+      describe(quotePoint);
+      renderLegend();
+    },
     setData(data) {
       clear();
       currency = data.meta.adjustment === "Indice de portefeuille" ? "pts" :
@@ -182,7 +224,13 @@ function createMomentumChart(elements, format) {
       points = data.points;
       byDate = new Map(points.map(point => [point.time, point]));
       price.setData(points.map(({time, value}) => ({time, value})));
-      average.setData(points.filter(point => point.mm200 !== null).map(point => ({time: point.time, value: point.mm200})));
+      for (const average of averages) {
+        const {series, key} = average;
+        const values = points.filter(point => point[key] != null).map(point => ({time: point.time, value: point[key]}));
+        series.setData(values);
+        average.hasPoints = values.length > 0;
+      }
+      renderLegend();
       empty.hidden = Boolean(points.length);
       empty.textContent = "Aucun cours exploitable pour cette série à la date choisie.";
       describe(points.at(-1));

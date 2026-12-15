@@ -13,13 +13,16 @@ const format = {
 };
 const chart = createMomentumChart({
   chart: $("chart"), empty: $("chart-empty"), quote: $("quote"), visible: $("visible-return"),
-  measurement: $("measure-value"), average: $("moving-average"), measure: $("measure-mode"), move: $("move-mode"),
+  measurement: $("measure-value"), legend: $("chart-legend"), averages: document.querySelectorAll("[data-average]"), measure: $("measure-mode"), move: $("move-mode"),
 }, format);
 
 let result = null;
 let envelope = "PEA";
 let assetId = null;
 let sequence = 0;
+let preferenceWrites = Promise.resolve();
+let chartPreferences = {};
+let refreshing = false;
 const sourceType = $("series-type");
 const mode = $("mode");
 
@@ -85,6 +88,16 @@ function supportTitle(row) {
   return row.support_name || row.support_meta.ticker;
 }
 
+function trendDisplay(name, metrics) {
+  const [short, long] = result.rules[name].trend;
+  const windows = short === null ? [long] : [short, long];
+  const values = windows.map(period => metrics["mm" + period]);
+  const gap = short === null ? metrics.gap :
+    values.every(value => value != null) ? values[0] / values[1] - 1 : null;
+  const gapLabel = short === null ? "Écart MM" + long : "Écart MM" + short + "/MM" + long;
+  return {windows, values, gap, gapLabel};
+}
+
 function renderCards() {
   $("cards").replaceChildren(...Object.entries(result.envelopes).map(([name, group]) => {
     const row = group.rows.find(item => item.id === group.winner);
@@ -92,12 +105,15 @@ function renderCards() {
     button.setAttribute("aria-pressed", String(name === envelope));
     button.append(element("span", name), element("strong", row ? supportTitle(row) : "Signal incomplet"));
     if (row) {
-      button.append(element("span", row.support_meta.ticker + " · " + row.support_meta.currency, "sub"));
-      button.append(element("span", "Momentum " + format.percent(row.metrics.raw) +
-        " · Écart MM200 " + format.percent(row.metrics.gap), "nums"));
+      if (row.support_meta.ticker) {
+        button.append(element("span", row.support_meta.ticker + " · " + row.support_meta.currency, "sub"));
+      }
+      const {gap, gapLabel} = trendDisplay(name, row.metrics);
+      const signal = name === "CTO" ? row.votes + "/3 voix" : "Momentum " + format.percent(row.metrics.raw);
+      button.append(element("span", signal + " · " + gapLabel + " " + format.percent(gap), "nums"));
       button.append(element("span", group.reason, "sub"));
       if (group.execution) {
-        const label = group.market_execution !== group.execution ? " · séance du support " +
+        const label = group.market_execution && group.market_execution !== group.execution ? " · séance du support " +
           format.date(group.market_execution) : "";
         button.append(element("span", "Exécution théorique " + format.date(group.execution) + label, "sub"));
       }
@@ -121,18 +137,28 @@ function metricClass(value) {
 
 function renderTable(row) {
   const group = result.envelopes[envelope];
-  const months = result.rules[envelope].months;
-  $("rank-envelope").textContent = envelope;
-  $("threshold").textContent = envelope === "CTO" ? "Seuil IB01 USD " + format.percent(group.threshold) : "";
-  const headings = ["Actif", "Signal utilisé", "Support", ...months.map(month => month + " mois"),
-                    "Momentum", ...(envelope === "PEA" ? ["Score ajusté"] : []),
-                    "Cours", "MM200", "Écart MM200", "Statut", "Motif", "Cotation", "Source"];
+  const voters = result.rules[envelope].voters;
+  const months = voters ? [1, ...voters] : result.rules[envelope].months;
+  const {windows, gapLabel} = trendDisplay(envelope, row.metrics);
+  $("rank-envelope").textContent = envelope + (voters && result.include_bitcoin ? " · Simulation avec Bitcoin" : "");
+  $("threshold").textContent = voters ? "Seuils IB01 USD · " + voters.map(month =>
+    "1/" + month + " " + format.percent(group.thresholds[month])).join(" · ") : "";
+  const scoreHeadings = voters ? [...voters.map(month => "Vote 1/" + month), "Voix"] :
+    ["Momentum", ...(envelope === "PEA" ? ["Score ajusté"] : [])];
+  const numericHeadings = [...months.map(month => month + " mois"), ...scoreHeadings,
+                           "Cours", ...windows.map(period => "MM" + period), gapLabel];
   const head = element("tr");
-  headings.forEach(label => {
-    const heading = element("th", label);
-    if (label === "Momentum" || label === "Écart MM200") heading.className = "metric-column";
+  function addHeading(label, numeric = false) {
+    const heading = element("th", label, numeric ? "num" : undefined);
+    heading.scope = "col";
+    if (label === "Momentum" || label.startsWith("Vote 1/") || label === gapLabel) {
+      heading.classList.add("metric-column");
+    }
     head.append(heading);
-  });
+  }
+  ["Actif", "Signal utilisé", "Support"].forEach(label => addHeading(label));
+  numericHeadings.forEach(label => addHeading(label, true));
+  ["Statut", "Motif", "Cotation", "Source"].forEach(label => addHeading(label));
   $("rank-head").replaceChildren(head);
   const items = group.rows.map(item => {
     const line = element("tr");
@@ -146,16 +172,28 @@ function renderTable(row) {
       (item.proxy_used ? "Proxy validé · " : "") + item.signal_meta.currency));
     appendCell(line, supportTitle(item)).append(element("small", item.support_meta.ticker));
     months.forEach(month => appendCell(line, format.percent(m.returns[month]?.value), "num"));
-    appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw));
-    if (envelope === "PEA") appendCell(line, format.number(item.score), "num");
+    if (voters) {
+      for (const month of voters) {
+        const score = item.scores[month];
+        appendCell(line, format.percent(score), "num " + metricClass(score))
+          .append(element("small", "Rang " + format.number(item.ranks[month])));
+      }
+      appendCell(line, format.number(item.votes), "num");
+    } else {
+      appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw));
+      if (envelope === "PEA") appendCell(line, format.number(item.score), "num");
+    }
     appendCell(line, format.number(m.price), "num");
-    appendCell(line, format.number(m.mm200), "num");
-    appendCell(line, format.percent(m.gap), "num " + metricClass(m.gap));
+    const {values, gap} = trendDisplay(envelope, m);
+    values.forEach(value => appendCell(line, format.number(value), "num"));
+    appendCell(line, format.percent(gap), "num " + metricClass(gap));
     const status = item.id === group.winner ? "Sélectionné" : item.role === "refuge" ? "Refuge" :
       item.eligible === null ? "Incomplet" : item.eligible ? "Admissible" : "Non admissible";
     appendCell(line).append(element("span", status, "badge"));
-    appendCell(line, [...new Set([...item.issues, ...item.reasons])].join(" · ") || "—");
-    appendCell(line, format.date(m.date));
+    const reasons = [...new Set([...item.issues, ...item.reasons])].join(" · ") || "—";
+    appendCell(line, reasons, "rank-reason");
+    const quotation = appendCell(line, format.date(m.date), "rank-date");
+    if (item.signal_meta.intraday_at) quotation.append(element("small", "En séance"));
     const source = appendCell(line);
     const link = external(item.signal_meta.source || item.signal_meta.provider, item.signal_meta.url);
     source.append(link || element("span", item.signal_meta.source || item.signal_meta.provider));
@@ -179,8 +217,12 @@ function renderTable(row) {
   $("rank-body").replaceChildren(...items);
 }
 
-function csvExport(points, name) {
-  const rows = ["date,close,mm200", ...points.map(point => [point.time, point.value, point.mm200 ?? ""].join(","))];
+function csvExport({points, meta}, name) {
+  const periods = Array.from(document.querySelectorAll("[data-average]"), input => "mm" + input.dataset.average);
+  const fields = ["mm200", ...periods.filter(key => key !== "mm200")];
+  const rows = [["date", "close", ...fields, "provisional"].join(","), ...points.map((point, index) =>
+    [point.time, point.value, ...fields.map(key => point[key] ?? ""),
+      Boolean(meta.intraday_at && index === points.length - 1)].join(","))];
   const url = URL.createObjectURL(new Blob([rows.join("\r\n")], {type: "text/csv;charset=utf-8"}));
   const link = element("a");
   link.href = url;
@@ -200,7 +242,23 @@ async function approve(target, proxy, approved) {
   }
 }
 
+function applyChartPreference(row) {
+  chart.setEnvelope(envelope, chartPreferences[envelope + "/" + row.id]);
+}
+
+function saveChartPreference(periods) {
+  if (!result) return;
+  const row = selected();
+  const key = envelope + "/" + row.id;
+  const payload = {envelope, asset: row.id, periods};
+  if (periods === null) delete chartPreferences[key];
+  else chartPreferences[key] = periods;
+  preferenceWrites = preferenceWrites.then(() => post("chart-preference", payload))
+    .catch(error => updateStatus(error.message, true));
+}
+
 function renderDetails(row) {
+  applyChartPreference(row);
   const kind = sourceType.value;
   const data = result.charts[row.chart_ids[kind]];
   chart.setData(data);
@@ -208,6 +266,7 @@ function renderDetails(row) {
   $("asset-title").textContent = kind === "signal" ? row.name : supportTitle(row);
   const adjustment = meta.adjustment || (meta.adjusted ? "Clôture ajustée des dividendes" : "Clôture publiée");
   $("asset-subtitle").textContent = [meta.ticker, meta.currency, adjustment, meta.source,
+                                      meta.intraday_at ? "En séance · relevé " + timeFormat.format(new Date(meta.intraday_at)) : "",
                                       kind === "signal" && row.proxy_used ? "Proxy validé" : ""].filter(Boolean).join(" · ");
   const audit = $("audit");
   audit.replaceChildren(element("h2", "Détail des données · " + row.name));
@@ -215,8 +274,13 @@ function renderDetails(row) {
   if (kind === "signal" && row.retrospective) warnings.push(row.retrospective);
   if (meta.warning) warnings.push(meta.warning);
   if (warnings.length) audit.append(element("p", warnings.join(" · "), "warning"));
+  if (kind === "signal" && row.reasons.length) {
+    const reasons = element("ul");
+    for (const reason of row.reasons) reasons.append(element("li", reason));
+    audit.append(reasons);
+  }
   audit.append(element("p", "Dernier cours tracé " + format.date(data.points.at(-1)?.time) +
-    " · ISIN du support " + row.isin + (row.fee ? " · Frais annuels " + format.percent(row.fee) : "") +
+    (row.isin ? " · ISIN du support " + row.isin : " · Support UCITS à sélectionner") + (row.fee ? " · Frais annuels " + format.percent(row.fee) : "") +
     (row.replication ? " · " + row.replication : "")));
   const links = element("div", undefined, "audit-links");
   const references = [
@@ -225,7 +289,7 @@ function renderDetails(row) {
     external("Site du support", row.issuer), external("Historique", meta.url),
     external("Graphique du support", row.support_external),
   ].filter(Boolean);
-  links.append(...references, action("Exporter les cours CSV", () => csvExport(data.points, row.id + "-" + kind)));
+  links.append(...references, action("Exporter les cours CSV", () => csvExport(data, row.id + "-" + kind)));
   audit.append(links);
   if (row.proxy_option) {
     const proxy = row.proxy_option;
@@ -287,15 +351,19 @@ async function calculate() {
   const id = ++sequence;
   updateStatus("Calcul en cours…");
   try {
-    const payload = {mode: mode.value, date: mode.value === "historical" ? $("date").value : null};
+    const historical = mode.value === "historical";
+    const payload = {mode: mode.value, date: historical ? $("date").value : null,
+                     include_bitcoin: historical && $("include-bitcoin").checked};
     const data = await post("calculate", payload);
     if (id !== sequence) return;
+    if (!result) chartPreferences = data.chart_preferences || {};
     result = data;
     if (mode.value !== "historical") $("date").value = result.day;
     $("updated").textContent = result.refresh.time ? timeFormat.format(new Date(result.refresh.time)) : "Aucune tentative";
     $("archive").hidden = result.mode !== "official";
     $("archive").href = "/api/archive/" + result.day;
-    const prefix = result.mode === "current" ? "Analyse uniquement · aucun arbitrage mensuel · " : "";
+    const prefix = result.mode === "current" ?
+      "Analyse indicative · les cours en séance peuvent être différés · " : "";
     updateStatus(prefix + "Coupure " + timeFormat.format(new Date(result.cutoff)) + " (Paris).");
     $("source-errors").replaceChildren(...Object.entries(result.refresh.sources || {}).filter(([, value]) => !value.ok)
       .map(([key, value]) => element("li", key + " · " + value.message)));
@@ -310,17 +378,32 @@ document.querySelectorAll(".tabs button").forEach(button => {
 });
 mode.addEventListener("change", () => {
   $("date").disabled = mode.value !== "historical";
+  $("simulation-control").hidden = mode.value !== "historical";
   assetId = null;
-  calculate();
+  if (mode.value === "current") calculate().then(refreshCurrent);
+  else calculate();
 });
 $("date").addEventListener("change", () => { if ($("date").validity.valid) calculate(); });
+$("include-bitcoin").addEventListener("change", () => { assetId = null; calculate(); });
+document.querySelectorAll("[data-average]").forEach(input => {
+  input.addEventListener("change", () => saveChartPreference(chart.visibleAverages()));
+});
+$("reset-averages").addEventListener("click", () => {
+  if (!result) return;
+  saveChartPreference(null);
+  applyChartPreference(selected());
+});
 sourceType.addEventListener("change", () => { if (result) renderDetails(selected()); });
-$("refresh").addEventListener("click", async event => {
-  const button = event.currentTarget;
+async function refreshData(recent) {
+  if (refreshing) return;
+  refreshing = true;
+  const button = $("refresh");
   button.disabled = true;
-  updateStatus("Actualisation des historiques en cours…");
+  const startingMode = mode.value;
+  if (!recent) updateStatus("Actualisation des historiques en cours…");
   try {
-    const report = await post("refresh", {});
+    const report = await post("refresh", {recent});
+    if (mode.value !== startingMode) return;
     await calculate();
     const counts = Object.values(report);
     const success = counts.filter(item => item.ok).length;
@@ -328,11 +411,18 @@ $("refresh").addEventListener("click", async event => {
       " sources mises à jour" + (success < counts.length ? ". Détails dans l’état des sources." : "."),
       success < counts.length);
   } catch (error) {
-    updateStatus(error.message, true);
+    if (mode.value === startingMode) updateStatus(error.message, true);
   } finally {
+    refreshing = false;
     button.disabled = false;
   }
-});
+}
+
+function refreshCurrent() {
+  if (mode.value === "current" && !document.hidden) return refreshData(true);
+}
+
+$("refresh").addEventListener("click", () => refreshData(false));
 $("import").addEventListener("submit", async event => {
   event.preventDefault();
   try {
@@ -343,5 +433,6 @@ $("import").addEventListener("submit", async event => {
     updateStatus(error.message, true);
   }
 });
-calculate();
+calculate().then(refreshCurrent);
+setInterval(refreshCurrent, 5 * 60 * 1000);
 

@@ -6,10 +6,12 @@ from secrets import compare_digest, token_urlsafe
 from threading import Timer
 import webbrowser
 
-from flask import Flask, abort, jsonify, render_template, request, send_file
+from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 from werkzeug.serving import make_server
 
 from momentum.dashboard import Dashboard
+from momentum.indicators import MA_WINDOWS
+from momentum.strategy import RULES, STRATEGY
 
 
 def create_app(root=None, clock=None):
@@ -23,6 +25,19 @@ def create_app(root=None, clock=None):
     now = clock or (lambda: datetime.now().astimezone())
     token = token_urlsafe(32)
 
+    # La page et ses scripts restent cohérents pendant toute la durée du serveur,
+    # même si une mise à jour remplace les fichiers du projet avant son redémarrage.
+    index_template = app.jinja_env.get_template("index.html")
+    scripts = {name: (Path(app.static_folder) / name).read_bytes()
+               for name in ("charts.js", "dashboard.js")}
+
+    def static_file(filename):
+        if filename in scripts:
+            return Response(scripts[filename], mimetype="text/javascript")
+        return app.send_static_file(filename)
+
+    app.view_functions["static"] = static_file
+
     @app.before_request
     def guard_mutations():
         if request.method == "POST" and not compare_digest(request.headers.get("X-Local-Token", ""), token):
@@ -32,7 +47,8 @@ def create_app(root=None, clock=None):
     def headers(response):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        if request.path.startswith("/api"):
+        if (request.path.startswith("/api") or request.endpoint == "index" or
+                request.endpoint == "static" and request.view_args["filename"] in scripts):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -43,18 +59,26 @@ def create_app(root=None, clock=None):
     @app.get("/")
     def index():
         series = {key: spec for key, spec in dashboard.specs.items() if spec["provider"] != "basket"}
-        return render_template("index.html", token=token, series=series)
+        return render_template(index_template, token=token, series=series, rules=RULES,
+                               strategy=STRATEGY, ma_windows=MA_WINDOWS)
 
     @app.post("/api/calculate")
     def calculate():
         payload = request.get_json()
         mode = payload.get("mode", "current")
         requested = date.fromisoformat(payload["date"]) if payload.get("date") else None
-        return jsonify(dashboard.calculate(mode, requested, now()))
+        return jsonify(dashboard.calculate(mode, requested, now(), payload.get("include_bitcoin") is True))
+
+    @app.post("/api/chart-preference")
+    def chart_preference():
+        payload = request.get_json()
+        dashboard.set_chart_preference(payload["envelope"], payload["asset"], payload["periods"])
+        return jsonify(ok=True)
 
     @app.post("/api/refresh")
     def refresh():
-        return jsonify(dashboard.refresh())
+        payload = request.get_json(silent=True) or {}
+        return jsonify(dashboard.refresh(recent=payload.get("recent") is True))
 
     @app.post("/api/approval")
     def approval():
@@ -82,7 +106,11 @@ def create_app(root=None, clock=None):
     @app.get("/api/archive/<day>")
     def archive(day):
         key = date.fromisoformat(day).isoformat()
-        file = dashboard.paths["signals"] / f"{key}.json"
+        file = dashboard.archive_path(key)
+        if not file.exists():
+            file = dashboard.paths["signals"] / f"{key}-g.json"
+        if not file.exists():
+            file = dashboard.paths["signals"] / f"{key}.json"
         if not file.exists():
             abort(404)
         return send_file(file, as_attachment=True, download_name=f"momentum-{key}.json", mimetype="application/json")

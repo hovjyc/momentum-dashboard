@@ -8,9 +8,10 @@ import pandas as pd
 import yaml
 
 from . import sources
-from .data import atomic, calendar, closed_frame, execution, load_json, observations, resolve_date, save_json, validate
-from .indicators import metrics, portfolio
-from .strategy import RULES, classify
+from .data import (PARIS, atomic, calendar, closed_frame, execution,
+                   load_json, observations, resolve_date, save_json, validate)
+from .indicators import MA_WINDOWS, metrics, portfolio
+from .strategy import RULES, STRATEGY, classify
 
 
 class Dashboard:
@@ -21,6 +22,8 @@ class Dashboard:
         self.paths = {name: root / "data" / name for name in ("manual", "cache", "signals")}
         self.lock = RLock()
         self.refresh_lock = RLock()
+        self.intraday = {}
+        self.live_refresh_at = None
 
     def save_series(self, key, payload, source, timestamp, raw=None, manual=False, warn=None):
         frame = validate(payload)
@@ -44,22 +47,38 @@ class Dashboard:
                 approvals.pop(target, None)
             save_json(self.paths["manual"] / "approvals.json", approvals)
 
-    def refresh(self):
+    def refresh(self, recent=False):
         now = datetime.now().astimezone()
         timestamp = now.isoformat()
+
+        exact_tails = {spec["exact_tail"] for spec in self.specs.values() if "exact_tail" in spec}
 
         def run(item):
             key, spec = item
             try:
-                frame, raw, source = sources.download(spec, now)
-                payload = frame.to_csv(index_label="date", date_format="%Y-%m-%d").encode("utf-8") if "available_at" not in frame else frame.to_csv(index_label="date").encode("utf-8")
                 with self.lock:
                     old, _ = self.load_series(key, include_manual=False)
-                    clean, _ = closed_frame(validate(payload), spec, now)
+                incremental = recent and (len(old) >= 275 or key in exact_tails)
+                frame, raw, source = sources.download(spec, now, recent=incremental)
+                payload = frame.to_csv(index_label="date", date_format="%Y-%m-%d").encode("utf-8") if "available_at" not in frame else frame.to_csv(index_label="date").encode("utf-8")
+                downloaded = validate(payload)
+                with self.lock:
+                    clean, _ = closed_frame(downloaded, spec, now)
+                    if spec["provider"] == "yahoo":
+                        today = pd.Timestamp(now.astimezone(PARIS).date())
+                        if today in downloaded.index and market_open(spec, now):
+                            self.intraday[key] = (today, float(downloaded.at[today, "close"]), timestamp)
+                        else:
+                            self.intraday.pop(key, None)
                     if clean.empty:
+                        if key in self.intraday:
+                            return key, {"ok": True, "message": source + " · cours en séance"}
                         raise ValueError("Aucune clôture complète reçue")
                     payload = clean.to_csv().encode("utf-8")
-                    if len(old) and (clean.index[-1] < old.index[-1] or (len(clean) < 200 and len(old) >= 200)):
+                    if len(old) and (clean.index[-1] < old.index[-1] or
+                                     (not incremental and len(clean) < 200 and len(old) >= 200)):
+                        if key in self.intraday:
+                            return key, {"ok": True, "message": source + " · cours en séance"}
                         raise ValueError("Historique reçu moins étendu que le cache")
                     if not old.empty:
                         previous = old.loc[:, ["close"]]
@@ -72,28 +91,84 @@ class Dashboard:
                 message = str(error).splitlines()[0][:240] if str(error).strip() else type(error).__name__
                 return key, {"ok": False, "message": message}
 
-        with self.refresh_lock, ThreadPoolExecutor(max_workers=6) as pool:
+        with self.refresh_lock:
+            previous = load_json(self.paths["cache"] / "refresh.json", {})
+            if recent and self.live_refresh_at and (now - self.live_refresh_at).total_seconds() < 60:
+                return previous.get("sources", {})
             jobs = ((key, spec) for key, spec in self.specs.items() if spec["provider"] not in {"csv", "basket"})
-            report = dict(pool.map(run, jobs))
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                report = dict(pool.map(run, jobs))
+            self.live_refresh_at = now
             save_json(self.paths["cache"] / "refresh.json", {"time": timestamp, "sources": report})
         return report
 
-    def load_series(self, key, include_manual=True):
+    def chart_preferences(self):
+        return load_json(self.paths["manual"] / "chart_preferences.json", {})
+
+    def set_chart_preference(self, envelope, asset_id, periods):
+        group = self.config["envelopes"].get(envelope)
+        if not group or asset_id not in {a["id"] for a in [*group["assets"], group["refuge"]]}:
+            raise ValueError("Actif ou enveloppe inconnue.")
+        if periods is not None and (not isinstance(periods, list) or
+                                    any(type(period) is not int or period not in MA_WINDOWS for period in periods)):
+            raise ValueError("Moyennes mobiles invalides.")
+        with self.lock:
+            preferences = self.chart_preferences()
+            key = f"{envelope}/{asset_id}"
+            if periods is None:
+                preferences.pop(key, None)
+            else:
+                preferences[key] = sorted(set(periods))
+            save_json(self.paths["manual"] / "chart_preferences.json", preferences)
+
+    def load_series(self, key, include_manual=True, manual_before=None):
         # Une série actualisée automatiquement prend priorité sur l’import de départ.
         kinds = ("cache", "manual") if include_manual else ("cache",)
         for kind in kinds:
             folder = self.paths[kind]
             file = folder / f"{key}.csv"
             if file.exists():
-                return validate(file.read_bytes()), load_json(folder / f"{key}.json", {"source": kind})
+                frame = validate(file.read_bytes())
+                if kind == "manual" and manual_before is not None:
+                    frame = frame.loc[frame.index < pd.Timestamp(manual_before)]
+                return frame, load_json(folder / f"{key}.json", {"source": kind})
         return pd.DataFrame(), {}
 
-    def series_at(self, key, cutoff, memo):
+    def eafe_at(self, cutoff, historical, manual_before=None):
+        cached, metadata = self.load_series("eafe", manual_before=manual_before)
+        local = sources.eafe_local()
+        if not local.empty and manual_before is not None:
+            local = local.loc[local.index < pd.Timestamp(manual_before)]
+        if not local.empty:
+            # L'export Finance est prioritaire pour ses dates. Le cache prolonge la série.
+            cached = pd.concat([cached, local]).sort_index(kind="stable")
+            cached = cached.loc[~cached.index.duplicated(keep="last")]
+            metadata = {**metadata, "source": "MSCI · export Finance et cache officiel"}
+        if not cached.empty:
+            cached = cached.loc[sources.EAFE_START:]
+        official, issues = observations(cached, self.specs["eafe"], cutoff)
+        if historical:
+            french = sources.french_ex_us()
+            if not french.empty:
+                proxy, _ = closed_frame(french, self.specs["eafe"], cutoff)
+                if not proxy.empty:
+                    if cutoff.date().isoformat() < sources.EAFE_START:
+                        return proxy["close"], {
+                            "source": "Kenneth French · Developed ex US (proxy USD)",
+                            "ticker": "Developed ex US", "adjustment": "Indice reconstruit",
+                            "warning": "Proxy historique : rendement de marché Mkt-RF + RF."}, []
+                    if not official.empty and official.index[0] == pd.Timestamp(sources.EAFE_START):
+                        series = proxy["close"] * (official.iloc[0] / proxy["close"].iloc[-1])
+                        official = pd.concat([series, official])
+                        metadata = {**metadata, "warning": "Kenneth French avant le 29/12/2000, puis MSCI officiel."}
+        return official, metadata, issues
+
+    def series_at(self, key, cutoff, memo, live=False):
         if key in memo:
             return memo[key]
         spec = self.specs[key]
         if spec["provider"] == "basket":
-            parts = {part: self.series_at(part, cutoff, memo) for part in spec["components"]}
+            parts = {part: self.series_at(part, cutoff, memo, live) for part in spec["components"]}
             issues = [f"{self.specs[part]['ticker']} : {issue}"
                       for part, result in parts.items() for issue in result[2]]
             if any(series.empty for series, _, _ in parts.values()):
@@ -107,10 +182,34 @@ class Dashboard:
                 month_ends = paris.to_series().groupby(paris.to_period("M")).last()
                 resets = aligned.index.searchsorted(month_ends, side="left")
                 dates = aligned.index[resets[resets < len(aligned)]]
-                result = portfolio(aligned, spec["components"], dates), {"source": "Panier synthétique"}, issues
+                intraday_times = [info["intraday_at"] for _, info, _ in parts.values() if info.get("intraday_at")]
+                info = {"source": "Panier synthétique"}
+                if intraday_times:
+                    info["intraday_at"] = min(intraday_times)
+                result = portfolio(aligned, spec["components"], dates), info, issues
         else:
-            frame, info = self.load_series(key)
+            manual_before = cutoff.astimezone(PARIS).date() if live else None
+            frame, info = self.load_series(key, manual_before=manual_before)
             prices, issues = observations(frame, spec, cutoff)
+            live_key = key
+            if (tail := spec.get("exact_tail")) and not prices.empty:
+                secondary, _ = self.load_series(tail, manual_before=manual_before)
+                closed, _ = closed_frame(secondary, self.specs[tail], cutoff)
+                if not closed.empty and same_index_levels(prices, closed["close"]):
+                    live_key = tail
+                    appended = closed.loc[closed.index > prices.index[-1], ["close"]]
+                    if not appended.empty:
+                        merged = pd.concat([prices.to_frame("close"), appended])
+                        prices, issues = observations(merged, spec, cutoff)
+                        info = {**info, "source": "FRED · Nasdaq / Yahoo Finance",
+                                "warning": "Historique XNDX FRED prolongé par le même indice chez Yahoo Finance."}
+            if live and live_key in self.intraday and market_open(self.specs[live_key], cutoff):
+                day, value, timestamp = self.intraday[live_key]
+                if (day.date() == manual_before and datetime.fromisoformat(timestamp) <= cutoff and
+                        (prices.empty or day > prices.index[-1])):
+                    prices = pd.concat([prices, pd.Series([value], index=[day])])
+                    info = {**info, "intraday_at": timestamp,
+                            "source": "FRED · Nasdaq / Yahoo Finance" if live_key != key else "Yahoo Finance"}
             result = prices, info, issues
         memo[key] = result
         return result
@@ -118,11 +217,19 @@ class Dashboard:
     def asset_row(self, asset, envelope, day, cutoff, mode, memo, charts, is_refuge=False):
         target = asset["signal"]
         key = target
-        prices, metadata, issues = self.series_at(key, cutoff, memo)
+        live = mode == "current"
+        history_start = pd.Timestamp(day) - pd.DateOffset(months=12)
+        minimum = max(period for period in RULES[envelope]["trend"] if period is not None)
+        if key == "eafe":
+            prices, metadata, issues = self.eafe_at(cutoff, mode == "historical", day if live else None)
+        else:
+            prices, metadata, issues = self.series_at(key, cutoff, memo, live)
         if asset.get("alternative"):
             alternative = asset["alternative"]
-            other, details, warnings = self.series_at(alternative, cutoff, memo)
-            if len(other) and (prices.empty or (not warnings and (issues or other.index[-1] > prices.index[-1]))):
+            other, details, warnings = self.series_at(alternative, cutoff, memo, live)
+            if (not warnings and len(other) >= minimum and other.index[0] <= history_start and
+                    (prices.empty or issues or len(prices) < minimum or prices.index[0] > history_start
+                     or other.index[-1] > prices.index[-1])):
                 key, prices, metadata, issues = alternative, other, details, warnings
         proxy = asset.get("proxy")
         candidate = None
@@ -130,14 +237,14 @@ class Dashboard:
             proxy_spec = self.specs[proxy]
             source_id = f"{proxy_spec['provider']}:{proxy_spec['ticker']}:{proxy_spec['adjusted']}"
             approved = self.approvals().get(target) == source_id
-            other, details, warnings = self.series_at(proxy, cutoff, memo)
+            other, details, warnings = self.series_at(proxy, cutoff, memo, live)
             # Une autorisation Yahoo ne couvre pas un futur import CSV privé.
             proxy_source_ok = details.get("source", "").startswith("Yahoo Finance")
-            needs_proxy = prices.empty or issues or prices.index[0] > pd.Timestamp(day) - pd.DateOffset(months=12)
+            needs_proxy = prices.empty or issues or prices.index[0] > history_start or len(prices) < minimum
             if needs_proxy or approved:
                 candidate = {**proxy_spec, "id": proxy, "target": target, "approved": approved,
                              "has_history": len(other) > 0}
-                if needs_proxy and len(other) and approved and proxy_source_ok and not warnings:
+                if needs_proxy and len(other) and approved and proxy_source_ok and not warnings and len(other) >= minimum and other.index[0] <= history_start:
                     key, prices, metadata, issues = proxy, other, details, warnings
         spec = self.specs[key]
         warnings = list(issues)
@@ -152,8 +259,15 @@ class Dashboard:
             retrospective = None
         compare_months = () if is_refuge and envelope != "CTO" else RULES[envelope]["months"]
         m = metrics(prices, day, compare_months)
-        base = self.specs[asset["support"]]
-        support, support_info, support_issues = self.series_at(asset["support"], cutoff, memo)
+        if envelope == "CTO":
+            # Le douzième mois contrôle la couverture, les trois scores sont calculés séparément.
+            m["raw"] = None
+        if asset["support"] is None:
+            base = {"ticker": "", "currency": "", "calendar": None}
+            support, support_info, support_issues = pd.Series(dtype=float), {}, ["Support UCITS à sélectionner"]
+        else:
+            base = self.specs[asset["support"]]
+            support, support_info, support_issues = self.series_at(asset["support"], cutoff, memo, live)
         chart_ids = {"signal": f"{asset['id']}:signal", "support": f"{asset['id']}:support"}
         for label, series, description, details in (("signal", prices, spec, metadata),
                                                       ("support", support, base, support_info)):
@@ -165,28 +279,37 @@ class Dashboard:
                 "components": [{**self.specs[part], "weight": weight}
                                for part, weight in spec.get("components", {}).items()]}
 
-    def calculate(self, mode, requested, now):
+    def calculate(self, mode, requested, now, include_bitcoin=False):
         day, cutoff = resolve_date(mode, requested, now)
         with self.lock:
             envelopes, memo, charts = {}, {}, {}
             for name, assets in self.config["envelopes"].items():
-                rows = [self.asset_row(asset, name, day, cutoff, mode, memo, charts) for asset in assets["assets"]]
+                rows = [self.asset_row(asset, name, day, cutoff, mode, memo, charts)
+                        for asset in assets["assets"]
+                        if not asset.get("simulation_only") or (mode == "historical" and include_bitcoin)]
                 refuge = self.asset_row(assets["refuge"], name, day, cutoff, mode, memo, charts, True)
                 result = classify(name, rows, refuge)
                 winner = next((row for row in result["rows"] if row["id"] == result["winner"]), None)
                 if mode == "official" and winner:
                     result["execution"], result["market_execution"] = execution(
-                        day, RULES[name]["delay"], winner["support_meta"]["calendar"])
+                        day, RULES[name]["delay"], winner["support_meta"]["calendar"] or "WEEKDAY")
+                    if winner["support"] is None:
+                        result["market_execution"] = None
                 envelopes[name] = result
             refresh = load_json(self.paths["cache"] / "refresh.json", {})
-            result = {"mode": mode, "day": day.isoformat(), "cutoff": cutoff.isoformat(), "rules": RULES,
-                      "refresh": refresh, "envelopes": envelopes, "charts": charts}
+            result = {"mode": mode, "day": day.isoformat(), "cutoff": cutoff.isoformat(), "rules": RULES, "strategy": STRATEGY,
+                      "refresh": refresh, "envelopes": envelopes, "charts": charts,
+                      "include_bitcoin": mode == "historical" and include_bitcoin,
+                      "chart_preferences": self.chart_preferences()}
             if mode == "official":
                 self.archive(result)
         return result
 
+    def archive_path(self, day):
+        return self.paths["signals"] / f"{day}-{STRATEGY.lower()}.json"
+
     def archive(self, result):
-        path = self.paths["signals"] / f"{result['day']}.json"
+        path = self.archive_path(result["day"])
         old = load_json(path, {})
         archived = old.get("envelopes", {})
         charts = old.get("charts", {})
@@ -196,12 +319,27 @@ class Dashboard:
                 for row in value["rows"]:
                     for key in row["chart_ids"].values():
                         charts[key] = result["charts"][key]
-        save_json(path, {**result, "envelopes": archived, "charts": charts})
+        snapshot = {key: value for key, value in result.items() if key != "chart_preferences"}
+        save_json(path, {**snapshot, "envelopes": archived, "charts": charts})
+
+
+def same_index_levels(primary, secondary):
+    overlap = pd.concat([primary, secondary], axis=1, join="inner").tail(5)
+    return not overlap.empty and (overlap.iloc[:, 1].div(overlap.iloc[:, 0]).sub(1).abs() <= .0001).all()
+
+
+def market_open(spec, now):
+    if spec["calendar"] in {"UTC24", "FX", "WEEKDAY"}:
+        return False
+    market = calendar(spec["calendar"])
+    day = pd.Timestamp(now.astimezone(PARIS).date())
+    return market.is_session(day) and market.session_open(day) <= now < market.session_close(day)
 
 
 def chart_points(series):
-    averages = series.rolling(200).mean()
+    averages = {f"mm{window}": series.rolling(window).mean().to_numpy() for window in MA_WINDOWS}
     return [{"time": day.date().isoformat(), "value": float(value),
-             "mm200": None if pd.isna(average) else float(average)}
-            for (day, value), average in zip(series.items(), averages)]
+             **{key: float(values[index]) if pd.notna(values[index]) else None
+                for key, values in averages.items()}}
+            for index, (day, value) in enumerate(series.items())]
 

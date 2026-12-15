@@ -71,14 +71,30 @@ def test_app_start_api_and_archive(tmp_path):
     token = re.search(r'name="local-token" content="([^"]+)', page.text)[1]
     assert client.post("/api/calculate", json={}).status_code == 403
     assert 'value="current" selected' in page.text
+    controls = re.findall(r'data-average="(\d+)"\s+data-default-envelopes="([^"]*)"([^>]*)>', page.text)
+    assert [(int(period), defaults.strip(), bool(checked.strip())) for period, defaults, checked in controls] == [
+        (15, "PER", False), (21, "PEA", True), (40, "CTO", False), (175, "PEA", True),
+        (200, "", False), (225, "PER", False), (250, "", False), (275, "CTO", False),
+    ]
     result = client.post("/api/calculate", json={}, headers={"X-Local-Token": token})
     assert result.status_code == 200
     assert result.json["mode"] == "current"
     assert result.json["day"] == "2026-12-11"
+    assert "cto-btc" not in {row["id"] for row in result.json["envelopes"]["CTO"]["rows"]}
+    assert "cto-eafe" in {row["id"] for row in result.json["envelopes"]["CTO"]["rows"]}
+    simulated = client.post("/api/calculate",
+                            json={"mode": "historical", "date": "2026-12-11", "include_bitcoin": True},
+                            headers={"X-Local-Token": token})
+    assert "cto-btc" in {row["id"] for row in simulated.json["envelopes"]["CTO"]["rows"]}
     assert all(value["winner"] is None for value in result.json["envelopes"].values())
+    legacy = tmp_path / "data" / "signals" / "2026-11-30.json"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text('{"legacy":true}', encoding="utf-8")
+    assert client.get("/api/archive/2026-11-30").json == {"legacy": True}
     official = client.post("/api/calculate", json={"mode": "official"}, headers={"X-Local-Token": token})
     assert official.status_code == 200
-    assert client.get("/api/archive/2026-11-30").status_code == 200
+    assert client.get("/api/archive/2026-11-30").json["strategy"] == "I"
+    assert legacy.read_text(encoding="utf-8") == '{"legacy":true}'
     assert client.get("/", headers={"Host": "outside.example"}).status_code == 400
 
 def test_provider_calendar_respects_thanksgiving_and_open_candle():
@@ -111,3 +127,45 @@ def test_import_and_proxy_validation(tmp_path):
     denied = client.post("/api/approval", headers=headers,
                          json={"target": "sptr", "proxy": "qqq", "approved": True})
     assert denied.status_code == 400
+
+def test_chart_preferences_persist_and_reset_by_asset(tmp_path):
+    shutil.copy(Path(__file__).parents[1] / "config.yaml", tmp_path)
+    app = create_app(tmp_path)
+    dashboard = app.extensions["momentum"]
+    dashboard.set_chart_preference("CTO", "cto-gold", [40, 200, 275])
+    dashboard.set_chart_preference("CTO", "cto-silver", [])
+    saved = create_app(tmp_path).extensions["momentum"]
+    assert saved.chart_preferences() == {"CTO/cto-gold": [40, 200, 275], "CTO/cto-silver": []}
+    saved.set_chart_preference("CTO", "cto-gold", None)
+    assert dashboard.chart_preferences() == {"CTO/cto-silver": []}
+    with pytest.raises(ValueError):
+        saved.set_chart_preference("CTO", "cto-silver", [999])
+
+
+def test_eafe_historical_proxy_and_official_cutoff(tmp_path, monkeypatch):
+    import json
+    from momentum.dashboard import Dashboard
+
+    shutil.copy(Path(__file__).parents[1] / "config.yaml", tmp_path)
+    monkeypatch.setenv("MOMENTUM_FINANCE_DIR", str(tmp_path))
+    (tmp_path / "Developed_ex_US_3_Factors_Daily.csv").write_text(
+        "19900702,1.00,0,0,0.10\n20001228,2.00,0,0,0.20\n20001229,50.00,0,0,0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "eafe2000.json").write_text(json.dumps({
+        "msci_index_code": "990300", "index_variant_type": "NETR", "ISO_currency_symbol": "USD",
+        "indexes": {"INDEX_LEVELS": [
+            {"calc_date": 20001229, "level_eod": 1000}, {"calc_date": 20010101, "level_eod": 1010},
+        ]},
+    }), encoding="utf-8")
+    dashboard = Dashboard(tmp_path)
+    before, info, _ = dashboard.eafe_at(end_of_day(date(2000, 12, 28)), historical=True)
+    assert before.iloc[0] == pytest.approx(101.1)
+    assert before.iloc[-1] / before.iloc[0] == pytest.approx(1.022)
+    assert "Kenneth French" in info["source"]
+    after, _, _ = dashboard.eafe_at(end_of_day(date(2000, 12, 29)), historical=True)
+    assert after.index[-1] == pd.Timestamp("2000-12-29")
+    assert after.iloc[-1] == 1000
+    assert after.iloc[-2] == pytest.approx(1000)
+    official, _, _ = dashboard.eafe_at(end_of_day(date(2000, 12, 29)), historical=False)
+    assert official.tolist() == [1000]

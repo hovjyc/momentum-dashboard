@@ -4,15 +4,20 @@ import numpy as np
 import pandas as pd
 
 
+MA_WINDOWS = (15, 21, 40, 175, 200, 225, 250, 275)
+
+
 def metrics(prices, day, horizons, annualization=252):
     """Le dernier cours et les ancres sont recherchés indépendamment."""
     day = pd.Timestamp(day)
     prices = prices.loc[:day]
+    averages = {f"mm{window}": float(prices.iloc[-window:].mean()) if len(prices) >= window else None
+                for window in MA_WINDOWS}
     if prices.empty:
-        return {"date": None, "price": None, "mm200": None, "gap": None,
+        return {"date": None, "price": None, **averages, "gap": None,
                 "volatility": None, "raw": None, "returns": {}}
     last_date, last_price = prices.index[-1], float(prices.iloc[-1])
-    average = float(prices.iloc[-200:].mean()) if len(prices) >= 200 else None
+    average = averages["mm200"]
     volatility = None
     if len(prices) >= 64:
         volatility = float(np.diff(np.log(prices.iloc[-64:])).std(ddof=1) * np.sqrt(annualization))
@@ -29,7 +34,7 @@ def metrics(prices, day, horizons, annualization=252):
         }
     values = [item["value"] for item in returns.values()]
     return {
-        "date": last_date.date().isoformat(), "price": last_price, "mm200": average,
+        "date": last_date.date().isoformat(), "price": last_price, **averages,
         "gap": last_price / average - 1 if average is not None else None,
         "volatility": volatility,
         "raw": float(np.mean(values)) if values and None not in values else None,
