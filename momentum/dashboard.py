@@ -11,7 +11,7 @@ from . import sources
 from .data import (PARIS, UTC, atomic, calendar, closed_frame, execution,
                    load_json, observations, resolve_date, save_json, validate)
 from .indicators import MA_WINDOWS, metrics, portfolio
-from .strategy import RULES, STRATEGY, classify
+from .strategy import RULES, STRATEGY, classify, selection_rules
 
 
 class Dashboard:
@@ -122,17 +122,26 @@ class Dashboard:
             save_json(self.paths["manual"] / "chart_preferences.json", preferences)
 
     def load_series(self, key, include_manual=True, manual_before=None):
-        # Une série actualisée automatiquement prend priorité sur l’import de départ.
-        kinds = ("cache", "manual") if include_manual else ("cache",)
-        for kind in kinds:
+        frames, metadata = [], {}
+        for kind in (("cache", "manual") if include_manual else ("cache",)):
             folder = self.paths[kind]
             file = folder / f"{key}.csv"
             if file.exists():
                 frame = validate(file.read_bytes())
                 if kind == "manual" and manual_before is not None:
                     frame = frame.loc[frame.index < pd.Timestamp(manual_before)]
-                return frame, load_json(folder / f"{key}.json", {"source": kind})
-        return pd.DataFrame(), {}
+                if frame.empty:
+                    continue
+                details = load_json(folder / f"{key}.json", {"source": kind})
+                if frames:
+                    details = {**details, "source": details["source"] + " / " + metadata["source"]}
+                metadata = details
+                frames.append(frame)
+        if not frames:
+            return pd.DataFrame(), {}
+        # Un import peut réparer une seule date sans remplacer le reste de l'historique.
+        combined = pd.concat(frames).sort_index(kind="stable")
+        return combined.loc[~combined.index.duplicated(keep="last")], metadata
 
     def eafe_at(self, cutoff, historical, manual_before=None):
         cached, metadata = self.load_series("eafe", manual_before=manual_before)
@@ -190,6 +199,14 @@ class Dashboard:
         else:
             manual_before = quote_day(spec, cutoff) if live else None
             frame, info = self.load_series(key, manual_before=manual_before)
+            if spec["provider"] == "msci":
+                local = sources.msci_local(spec["ticker"])
+                if manual_before is not None and not local.empty:
+                    local = local.loc[local.index < pd.Timestamp(manual_before)]
+                if not local.empty:
+                    frame = pd.concat([frame, local]).sort_index(kind="stable")
+                    frame = frame.loc[~frame.index.duplicated(keep="last")]
+                    info = {**info, "source": "MSCI · export Finance et cache officiel"}
             prices, issues = observations(frame, spec, cutoff)
             live_key = key
             if (tail := spec.get("exact_tail")) and not prices.empty:
@@ -219,7 +236,8 @@ class Dashboard:
         key = target
         live = mode == "current"
         history_start = pd.Timestamp(day) - pd.DateOffset(months=12)
-        minimum = max(period for period in RULES[envelope]["trend"] if period is not None)
+        rules = selection_rules(envelope, asset)
+        minimum = max(period for period in rules["trend"] if period is not None)
         if key == "eafe":
             prices, metadata, issues = self.eafe_at(cutoff, mode == "historical", day if live else None)
         else:
@@ -257,7 +275,7 @@ class Dashboard:
             retrospective = None
         if launch and mode == "official":
             retrospective = None
-        compare_months = () if is_refuge and envelope != "CTO" else RULES[envelope]["months"]
+        compare_months = () if is_refuge and envelope != "CTO" else rules["months"]
         m = metrics(prices, day, compare_months)
         if envelope == "CTO":
             # Le douzième mois contrôle la couverture, les trois scores sont calculés séparément.
@@ -274,7 +292,7 @@ class Dashboard:
             charts[chart_ids[label]] = {"points": chart_points(series), "meta": {**description, **details}}
         return {**asset, "signal_meta": {**spec, **metadata, "id": key}, "support_meta": {**base, **support_info},
                 "proxy_used": key == proxy, "proxy_option": candidate, "retrospective": retrospective,
-                "metrics": m, "issues": warnings, "support_issues": support_issues,
+                "metrics": m, "selection_rules": rules, "issues": warnings, "support_issues": support_issues,
                 "chart_ids": chart_ids,
                 "components": [{**self.specs[part], "weight": weight}
                                for part, weight in spec.get("components", {}).items()]}
@@ -336,7 +354,7 @@ def quote_day(spec, now):
 def market_open(spec, now):
     if spec["calendar"] == "UTC24":
         return True
-    if spec["calendar"] in {"FX", "WEEKDAY"}:
+    if spec["calendar"] in {"FX", "XAUS", "WEEKDAY"}:
         return False
     market = calendar(spec["calendar"])
     day = pd.Timestamp(quote_day(spec, now))

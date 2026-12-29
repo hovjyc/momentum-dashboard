@@ -12,9 +12,16 @@ import os
 import exchange_calendars as xcals
 import numpy as np
 import pandas as pd
+from pandas.tseries.holiday import AbstractHolidayCalendar, GoodFriday, Holiday, nearest_workday
 
 PARIS = ZoneInfo("Europe/Paris")
 UTC = ZoneInfo("UTC")
+
+
+class XAUSHolidays(AbstractHolidayCalendar):
+    """Jours sans bougie dans l'archive XAUS, selon sa documentation."""
+    rules = [Holiday("New Year", month=1, day=1, observance=nearest_workday),
+             GoodFriday, Holiday("Christmas", month=12, day=25, observance=nearest_workday)]
 
 
 @lru_cache(maxsize=None)
@@ -46,7 +53,7 @@ def execution(day, delay, venue):
     paris = calendar("XPAR")
     first = paris.date_to_session(day, direction="previous")
     theoretical = paris.session_offset(first, delay)
-    if venue in {"UTC24", "FX", "WEEKDAY"}:
+    if venue in {"UTC24", "FX", "XAUS", "WEEKDAY"}:
         return theoretical.date().isoformat(), theoretical.date().isoformat()
     support = calendar(venue)
     likely = support.date_to_session(theoretical, direction="next")
@@ -54,6 +61,11 @@ def execution(day, delay, venue):
 
 
 def dates_and_closes(name, start, end):
+    if name == "XAUS":
+        dates = pd.bdate_range(start, end)
+        dates = dates.difference(XAUSHolidays().holidays(start, end))
+        # /history : journées de 22 h à 22 h UTC, pas de bougie les jours fermés.
+        return pd.Series((dates + pd.Timedelta(hours=22)).tz_localize("UTC"), index=dates)
     if name in {"UTC24", "FX", "WEEKDAY"}:
         dates = pd.date_range(start, end, freq="D" if name == "UTC24" else "B")
         if name == "UTC24":
@@ -123,11 +135,16 @@ def closed_frame(frame, spec, cutoff):
     ready = days.reindex(frame.index)
     if "available_at" in frame:
         published = frame["available_at"]
-        ready = ready.where(ready.ge(published), published).where(ready.notna())
+        ready = ready.where(published.isna() | ready.ge(published), published).where(ready.notna())
     expected = days.loc[days.le(cutoff)].index
     if len(days) and spec.get("expected_calendar"):
         publication_days = dates_and_closes(spec["expected_calendar"], days.index[0], latest_day)
-        expected = expected.intersection(publication_days.index)
+        until = spec.get("expected_calendar_until")
+        if until:
+            legacy = expected[expected <= pd.Timestamp(until)].intersection(publication_days.index)
+            expected = legacy.union(expected[expected > pd.Timestamp(until)])
+        else:
+            expected = expected.intersection(publication_days.index)
     return frame.loc[ready.le(cutoff)], expected
 
 

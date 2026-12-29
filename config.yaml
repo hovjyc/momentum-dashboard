@@ -50,6 +50,7 @@
       "assets": [
         {
           "id": "per-sp",
+          "family": "index",
           "name": "Amérique · S&P 500",
           "signal": "sptr",
           "support": "500",
@@ -61,6 +62,7 @@
         },
         {
           "id": "per-nq",
+          "family": "index",
           "name": "Amérique · Nasdaq-100",
           "signal": "xndx",
           "support": "ust",
@@ -73,6 +75,7 @@
         },
         {
           "id": "per-gold",
+          "family": "sector",
           "name": "Or spot",
           "signal": "spot",
           "support": "bgfgold",
@@ -83,6 +86,7 @@
         },
         {
           "id": "per-energy",
+          "family": "sector",
           "name": "Énergie",
           "signal": "xle",
           "support": "bgfenergy",
@@ -92,6 +96,7 @@
         },
         {
           "id": "per-mining",
+          "family": "sector",
           "name": "Panier de métaux",
           "signal": "mining",
           "support": "bgfmining",
@@ -313,7 +318,9 @@
     "spot": {
       "provider": "xaus",
       "ticker": "XAUUSD",
-      "calendar": "FX",
+      "calendar": "XAUS",
+      "expected_calendar": "XNYS",
+      "expected_calendar_until": "2026-11-23",
       "currency": "USD",
       "adjusted": false,
       "url": "https://www.xaus.com/api/",

@@ -11,6 +11,9 @@ import re
 import pandas as pd
 import requests
 import yfinance as yf
+from curl_cffi import requests as browser_requests
+
+from .data import closed_frame, validate
 
 
 def download(spec, now, recent=False):
@@ -37,14 +40,14 @@ def download(spec, now, recent=False):
         points = document.get("points", [])
         if len(points) < 200:
             raise ValueError("Historique quotidien XAU/USD insuffisant")
-        # XAUS indique que le dernier point de /history est la journée en cours.
-        # On ne l’utilise pas comme clôture avant sa fin complète.
-        completed = points[:-1]
-        dates = pd.to_datetime([point["d"] for point in completed])
-        prices = pd.to_numeric(pd.Series([point["c"] for point in completed]), errors="coerce")
+        # closed_frame applique la clôture à 22 h UTC. Un retrait systématique
+        # du dernier point perdrait la dernière vraie clôture les jours fermés.
+        dates = pd.to_datetime([point["d"] for point in points])
+        prices = pd.to_numeric(pd.Series([point["c"] for point in points]), errors="coerce")
         out = pd.DataFrame({"close": prices.to_numpy()}, index=dates)
         if document.get("currency") != spec["currency"]:
             raise ValueError("Devise du flux XAU/USD inattendue")
+        out, _ = closed_frame(out, spec, now)
         return out, response.content, "XAUS · historique quotidien XAU/USD"
     if provider == "fred":
         response = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv",
@@ -54,12 +57,27 @@ def download(spec, now, recent=False):
         out = frame[[ticker]].dropna().rename(columns={ticker: "close"})
         return out, response.content, "FRED · Nasdaq"
     if provider == "msci":
-        response = requests.get("https://app2.msci.com/products/service/index/indexmaster/getLevelDataForGraph",
+        # Le serveur accepte le profil HTTP/TLS Chrome mais peut refuser le
+        # client requests standard. Aucune session ni cookie utilisateur requis.
+        response = browser_requests.get("https://app2.msci.com/products/service/index/indexmaster/getLevelDataForGraph",
                                 params={"currency_symbol": "USD", "index_variant": "NETR",
                                         "start_date": "20001229" if ticker == "990300" else "19970131", "end_date": now.strftime("%Y%m%d"),
-                                        "data_frequency": "DAILY", "index_codes": ticker}, timeout=15)
+                                        "data_frequency": "DAILY", "index_codes": ticker},
+                                impersonate="chrome", timeout=15)
+        if response.status_code == 403:
+            filename = "eafe2000.json" if ticker == "990300" else "msci753837.json"
+            raise ValueError(f"MSCI refuse le téléchargement (HTTP 403). Export officiel USD NETR requis : "
+                             f"{filename} dans le dossier Finance (MOMENTUM_FINANCE_DIR).")
         response.raise_for_status()
-        nodes = response.json()
+        try:
+            document = response.json()
+        except ValueError as error:
+            raise ValueError("Réponse MSCI non JSON : téléchargement de données indisponible") from error
+        if (not isinstance(document, dict) or
+                (str(document.get("msci_index_code")), document.get("index_variant_type"),
+                 document.get("ISO_currency_symbol")) != (ticker, "NETR", spec["currency"])):
+            raise ValueError(f"La réponse ne correspond pas à MSCI {ticker} NETR {spec['currency']}")
+        nodes = document
         while isinstance(nodes, dict):
             key = next((name for name in ("indexes", "INDEX_LEVELS", "indexLevels", "data", "levelData")
                         if name in nodes), None)
@@ -123,18 +141,34 @@ def finance_file(name):
     return next((root / name for root in roots if (root / name).is_file()), None)
 
 
-def eafe_local():
-    path = finance_file("eafe2000.json")
-    if path is None:
+def msci_local(ticker):
+    """Exports officiels existants, sans proxy, conversion ni remplissage."""
+    names = {"753837": (".collecte_indices_20261205/paasi.json",
+                        "Indices quotidiens USD/.collecte_indices_20261205/paasi.json",
+                        "msci753837.json"),
+             "990300": ("eafe2000.json", "msci990300.json")}
+    frames = []
+    for name in names.get(ticker, ()):
+        path = finance_file(name)
+        if path is None:
+            continue
+        document = json.loads(path.read_text(encoding="utf-8-sig"))
+        if (str(document.get("msci_index_code")), document.get("index_variant_type"),
+                document.get("ISO_currency_symbol")) != (ticker, "NETR", "USD"):
+            raise ValueError(f"L’export {path.name} ne correspond pas à MSCI {ticker} NETR USD.")
+        frame = pd.DataFrame(document["indexes"]["INDEX_LEVELS"])
+        dates = pd.to_datetime(frame["calc_date"].astype(str), format="%Y%m%d")
+        levels = pd.DataFrame({"close": frame["level_eod"].to_numpy()},
+                              index=pd.DatetimeIndex(dates, name="date"))
+        frames.append(validate(levels.to_csv(date_format="%Y-%m-%d").encode("utf-8")))
+    if not frames:
         return pd.DataFrame()
-    document = json.loads(path.read_text(encoding="utf-8-sig"))
-    if (str(document["msci_index_code"]), document["index_variant_type"],
-            document["ISO_currency_symbol"]) != ("990300", "NETR", "USD"):
-        raise ValueError("Le fichier EAFE local ne correspond pas à MSCI 990300 NETR USD.")
-    frame = pd.DataFrame(document["indexes"]["INDEX_LEVELS"])
-    dates = pd.to_datetime(frame["calc_date"].astype(str), format="%Y%m%d")
-    return pd.DataFrame({"close": frame["level_eod"].to_numpy()},
-                        index=pd.DatetimeIndex(dates, name="date")).sort_index().loc[EAFE_START:]
+    merged = pd.concat(frames).sort_index(kind="stable")
+    return merged.loc[~merged.index.duplicated(keep="last")]
+
+
+def eafe_local():
+    return msci_local("990300").loc[EAFE_START:]
 
 
 def french_ex_us():

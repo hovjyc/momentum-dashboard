@@ -19,12 +19,19 @@
         <div class="popover">
           <h2>Règles de la variante {{ strategy }}</h2>
           {% for name, rule in rules.items() %}
+          {% if name == 'PER' %}
+          <p>PER · Indices : meilleur composite 2/3/6/12 mois / volatilité^0,25, MM21 &gt; MM175.
+            Secteurs : tous les composites 6/9/12 mois admissibles, MM15 &gt; MM225, sans ajustement.
+            Classement final : Prix(t−6 mois) / Prix(t−12 mois) − 1, même négatif · J+2.</p>
+          {% else %}
           <p>{{ name }} · {% if rule.voters %}Vote {% for month in rule.voters %}1/{{ month }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ rule.months | join('/') }} mois{% endif %} ·
             {{ ('MM' ~ rule.trend[0]) if rule.trend[0] else 'Cours' }} &gt; MM{{ rule.trend[1] }}
             {% if rule.alpha %} · volatilité 63 séances, α 0,25{% endif %}
             {% if name == 'CTO' %} · seuil IB01 USD{% endif %} · J+{{ rule.delay }}</p>
+          {% endif %}
           {% endfor %}
-          <p>Momentum strictement positif et douze mois d’historique requis.</p>
+          <p>Composites de présélection strictement positifs et douze mois d’historique requis.
+            En l’absence de candidat admissible : refuge de l’enveloppe. Fréquence mensuelle.</p>
           <div id="approval-list"></div>
         </div>
       </details>
@@ -65,7 +72,7 @@
         <div class="range" role="group" aria-label="Moyennes mobiles du graphique">
           {% for window in ma_windows %}
           <label class="inline"><input type="checkbox" data-average="{{ window }}"
-            data-default-envelopes="{% for name, rule in rules.items() if window in rule.trend %}{{ name }} {% endfor %}"{% if window in rules.PEA.trend %} checked{% endif %}> MM{{ window }}</label>
+            data-default-envelopes="{% for name, rule in rules.items() if window in (rule.families.sector.trend if name == 'PER' else rule.trend) %}{{ name }} {% endfor %}"{% if window in rules.PEA.trend %} checked{% endif %}> MM{{ window }}</label>
           {% endfor %}
           <button type="button" id="reset-averages">Rétablir les courbes par défaut</button>
         </div>

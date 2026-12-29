@@ -88,8 +88,8 @@ function supportTitle(row) {
   return row.support_name || row.support_meta.ticker;
 }
 
-function trendDisplay(name, metrics) {
-  const [short, long] = result.rules[name].trend;
+function trendDisplay(name, metrics, row) {
+  const [short, long] = (row?.selection_rules || result.rules[name]).trend;
   const windows = short === null ? [long] : [short, long];
   const values = windows.map(period => metrics["mm" + period]);
   const gap = short === null ? metrics.gap :
@@ -108,8 +108,9 @@ function renderCards() {
       if (row.support_meta.ticker) {
         button.append(element("span", row.support_meta.ticker + " · " + row.support_meta.currency, "sub"));
       }
-      const {gap, gapLabel} = trendDisplay(name, row.metrics);
-      const signal = name === "CTO" ? row.votes + "/3 voix" : "Momentum " + format.percent(row.metrics.raw);
+      const {gap, gapLabel} = trendDisplay(name, row.metrics, row);
+      const signal = name === "CTO" ? row.votes + "/3 voix" : name === "PER" ?
+        "Momentum t−12 → t−6 " + format.percent(row.score) : "Momentum " + format.percent(row.metrics.raw);
       button.append(element("span", signal + " · " + gapLabel + " " + format.percent(gap), "nums"));
       button.append(element("span", group.reason, "sub"));
       if (group.execution) {
@@ -139,15 +140,21 @@ function renderTable(row) {
   const group = result.envelopes[envelope];
   const voters = result.rules[envelope].voters;
   const months = voters ? [1, ...voters] : result.rules[envelope].months;
-  const {windows, gapLabel} = trendDisplay(envelope, row.metrics);
+  const per = envelope === "PER";
+  const {windows, gapLabel} = trendDisplay(envelope, row.metrics, row);
   $("rank-envelope").textContent = envelope + (voters && result.mode === "historical" && !result.include_bitcoin ?
     " · Simulation sans Bitcoin" : "");
   $("threshold").textContent = voters ? "Seuils IB01 USD · " + voters.map(month =>
-    "1/" + month + " " + format.percent(group.thresholds[month])).join(" · ") : "";
+    "1/" + month + " " + format.percent(group.thresholds[month])).join(" · ") : per ?
+    "Indices : meilleur composite 2/3/6/12 ajusté (α = 0,25), MM21 > MM175. " +
+    "Secteurs : tous les composites 6/9/12 positifs, MM15 > MM225. " +
+    "Classement final : Prix(t−6) / Prix(t−12) − 1, même négatif. Égalités : ordre de configuration." : "";
   const scoreHeadings = voters ? [...voters.map(month => "Vote 1/" + month), "Voix"] :
+    per ? ["Composite de présélection", "Score ajusté (indices)", "Momentum t−12 → t−6", "Rang final"] :
     ["Momentum", ...(envelope === "PEA" ? ["Score ajusté"] : [])];
   const numericHeadings = [...months.map(month => month + " mois"), ...scoreHeadings,
-                           "Cours", ...windows.map(period => "MM" + period), gapLabel];
+                           "Cours", ...(per ? ["MM courte", "MM longue", "Écart MM courte/longue"] :
+                             [...windows.map(period => "MM" + period), gapLabel])];
   const head = element("tr");
   function addHeading(label, numeric = false) {
     const heading = element("th", label, numeric ? "num" : undefined);
@@ -180,16 +187,27 @@ function renderTable(row) {
           .append(element("small", "Rang " + format.number(item.ranks[month])));
       }
       appendCell(line, format.number(item.votes), "num");
+    } else if (per) {
+      appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw))
+        .append(element("small", item.role === "refuge" ? "Refuge" :
+          (item.family === "index" ? "Indice · " : "Secteur · ") + item.selection_rules.months.join("/") + " mois"));
+      appendCell(line, item.family === "index" ? format.number(item.preselection_score) : "—", "num");
+      appendCell(line, format.percent(item.score), "num " + metricClass(item.score));
+      appendCell(line, format.number(item.final_rank), "num");
     } else {
       appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw));
       if (envelope === "PEA") appendCell(line, format.number(item.score), "num");
     }
     appendCell(line, format.number(m.price), "num");
-    const {values, gap} = trendDisplay(envelope, m);
-    values.forEach(value => appendCell(line, format.number(value), "num"));
+    const {values, gap, windows: itemWindows} = trendDisplay(envelope, m, item);
+    values.forEach((value, index) => {
+      const cell = appendCell(line, format.number(value), "num");
+      if (per) cell.append(element("small", "MM" + itemWindows[index]));
+    });
     appendCell(line, format.percent(gap), "num " + metricClass(gap));
     const status = item.id === group.winner ? "Sélectionné" : item.role === "refuge" ? "Refuge" :
-      item.eligible === null ? "Incomplet" : item.eligible ? "Admissible" : "Non admissible";
+      item.eligible === null ? "Incomplet" : per && item.eligible ?
+        (item.finalist ? "Finaliste" : "Admissible · non présélectionné") : item.eligible ? "Admissible" : "Non admissible";
     appendCell(line).append(element("span", status, "badge"));
     const reasons = [...new Set([...item.issues, ...item.reasons])].join(" · ") || "—";
     appendCell(line, reasons, "rank-reason");
@@ -244,7 +262,8 @@ async function approve(target, proxy, approved) {
 }
 
 function applyChartPreference(row) {
-  chart.setEnvelope(envelope, chartPreferences[envelope + "/" + row.id]);
+  const defaults = envelope === "PER" ? row.selection_rules.trend : undefined;
+  chart.setEnvelope(envelope, chartPreferences[envelope + "/" + row.id] ?? defaults);
 }
 
 function saveChartPreference(periods) {
@@ -311,6 +330,26 @@ function renderDetails(row) {
   }
   const returns = Object.entries(row.metrics.returns);
   if (!returns.length) return;
+  if (envelope === "PER") {
+    const m = row.metrics;
+    const intermediate = m.intermediate;
+    audit.append(element("p", "Présélection " + (row.family === "index" ? "indice" : "secteur") +
+      " : moyenne des rendements " + row.selection_rules.months.join("/") + " mois = " + exactNumber(m.raw) +
+      " (" + format.percent(m.raw) + ")" +
+      (row.family === "index" ? " ; score ajusté = composite / volatilité^0,25 = " + exactNumber(row.preselection_score) :
+        " ; sans ajustement de volatilité") + "; " + (row.eligible === null ? "données incomplètes" :
+        row.eligible ? "admissible" : "non admissible") +
+      (row.eligible ? row.finalist ? " ; retenu au classement final" : " ; non retenu à la présélection" : "")));
+    if (intermediate) {
+      audit.append(element("p", "Momentum intermédiaire : Prix(t−6 mois) / Prix(t−12 mois) − 1 = " +
+        exactNumber(intermediate.end) + " / " + exactNumber(intermediate.start) + " − 1 = " +
+        exactNumber(intermediate.value) + " (" + format.percent(intermediate.value) + "). " +
+        "Cible t−12 : " + format.date(intermediate.start_target) + ", observation : " + format.date(intermediate.start_date) +
+        " ; cible t−6 : " + format.date(intermediate.end_target) + ", observation : " + format.date(intermediate.end_date) +
+        ". Devise native : " + row.signal_meta.currency + ". Aucun filtre de positivité sur ce score. " +
+        "Rang final : " + format.number(row.final_rank) + "."));
+    }
+  }
   const table = element("table");
   const head = element("tr");
   ["Horizon", "Date cible", "Clôture de départ", "Cours de départ", "Clôture finale", "Cours final", "Rendement"]
@@ -329,7 +368,10 @@ function renderDetails(row) {
   const wrap = element("div", undefined, "table-wrap");
   wrap.append(table);
   audit.append(wrap);
-  if (envelope === "PEA") audit.append(element("p", "Volatilité annualisée " + format.percent(row.metrics.volatility)));
+  if (envelope === "PEA" || envelope === "PER" && row.family === "index") {
+    audit.append(element("p", "Volatilité annualisée sur 63 rendements logarithmiques (252 séances) " +
+      exactNumber(row.metrics.volatility) + " (" + format.percent(row.metrics.volatility) + ")"));
+  }
 }
 
 function render() {

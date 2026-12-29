@@ -1,13 +1,25 @@
 """Classement et statut des enveloppes."""
 
-STRATEGY = "I"
+from .indicators import intermediate_momentum
+
+
+STRATEGY = "I3"
 CTO_VOTERS = (8, 9, 10)
 RULES = {
     "PEA": {"months": (2, 3, 6, 12), "alpha": .25, "delay": 1, "trend": (21, 175)},
-    "PER": {"months": (6, 9, 12), "alpha": 0, "delay": 2, "trend": (15, 225)},
+    # Union des horizons pour le tableau ; les composites utilisent les familles.
+    "PER": {"months": (2, 3, 6, 9, 12), "delay": 2, "families": {
+        "index": {"months": (2, 3, 6, 12), "alpha": .25, "trend": (21, 175)},
+        "sector": {"months": (6, 9, 12), "alpha": 0, "trend": (15, 225)},
+    }},
     "CTO": {"months": (1, *CTO_VOTERS, 12), "voters": CTO_VOTERS,
             "alpha": 0, "delay": 1, "trend": (40, 275)},
 }
+
+
+def selection_rules(envelope, asset):
+    return (RULES["PER"]["families"][asset.get("family", "sector")]
+            if envelope == "PER" else RULES[envelope])
 
 
 def score_for(raw, volatility, alpha):
@@ -50,6 +62,8 @@ def exclusions(metrics, score, threshold=None, compare_refuge=False, trend=(None
 
 
 def classify(envelope, rows, refuge):
+    if envelope == "PER":
+        return classify_per(rows, refuge)
     if envelope == "CTO":
         return classify_cto(rows, refuge)
     rules = RULES[envelope]
@@ -75,6 +89,49 @@ def classify(envelope, rows, refuge):
         "reason": ("Signal incomplet" if issues else "Aucun candidat admissible" if winner is refuge
                    else "Meilleur score admissible"),
     }
+
+
+def classify_per(rows, refuge):
+    """Présélections indépendantes, puis rendement réalisé entre t−12 et t−6."""
+    issues = []
+    for row in rows:
+        rules = selection_rules("PER", row)
+        m = row["metrics"]
+        row["family"] = row.get("family", "sector")
+        row["selection_rules"] = rules
+        row["preselection_score"] = score_for(m["raw"], m["volatility"], rules["alpha"])
+        row["reasons"] = exclusions(m, row["preselection_score"], trend=rules["trend"])
+        m["intermediate"] = intermediate_momentum(m)
+        row["score"] = m["intermediate"]["value"]
+        if row["score"] is None:
+            row["reasons"].append("Momentum intermédiaire indisponible")
+        row["issues"].extend(reason for reason in row["reasons"] if
+                             reason.endswith(" indisponible") or reason in
+                             ("Douze mois d’historique requis", "Volatilité inutilisable"))
+        row["issues"] = list(dict.fromkeys(row["issues"]))
+        row["eligible"] = None if row["issues"] else not row["reasons"]
+        row.update(finalist=False, final_rank=None)
+        if row["issues"]:
+            issues.append(row["name"])
+    # max conserve le premier élément en cas d'égalité : ordre de configuration.
+    indices = [row for row in rows if row["family"] == "index" and row["eligible"]]
+    best_index = max(indices, key=lambda row: row["preselection_score"], default=None)
+    for row in rows:
+        row["finalist"] = bool(row["eligible"] and (row["family"] == "sector" or row is best_index))
+        if row["eligible"] and not row["finalist"]:
+            row["reasons"].append("Indice admissible non retenu à la présélection")
+    finalists = sorted((row for row in rows if row["finalist"]), key=lambda row: -row["score"])
+    for rank, row in enumerate(finalists, 1):
+        row["final_rank"] = rank
+    rows = sorted(rows, key=lambda row: (not row["finalist"], row["final_rank"] or 0))
+    refuge.update(score=None, preselection_score=None, eligible=None, finalist=False,
+                  final_rank=None, reasons=["Refuge"], role="refuge")
+    winner = None if issues else (finalists[0] if finalists else refuge)
+    return {"rows": [*rows, refuge], "winner": winner["id"] if winner else None,
+            "issues": issues, "threshold": None,
+            "preselected_index": best_index["id"] if best_index else None,
+            "reason": "Signal incomplet" if issues else "Aucun candidat admissible" if winner is refuge
+            else "Meilleur momentum intermédiaire (t−12 → t−6 mois)"}
 
 
 

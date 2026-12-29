@@ -106,16 +106,17 @@ def create_app(root=None, clock=None):
     @app.get("/api/archive/<day>")
     def archive(day):
         key = date.fromisoformat(day).isoformat()
-        file = dashboard.archive_path(key)
-        if not file.exists():
-            file = dashboard.paths["signals"] / f"{key}-{STRATEGY.lower()}.json"
-        if not file.exists():
-            file = dashboard.paths["signals"] / f"{key}-g.json"
-        if not file.exists():
-            file = dashboard.paths["signals"] / f"{key}.json"
-        if not file.exists():
+        strategy = request.args.get("strategy", STRATEGY).lower()
+        if strategy not in {"i3", "i", "g"}:
+            abort(400)
+        suffixes = [f"-{strategy}-btc", f"-{strategy}"]
+        if "strategy" not in request.args:
+            suffixes.extend(["-i-btc", "-i", "-g", ""])
+        file = next((path for suffix in suffixes
+                     if (path := dashboard.paths["signals"] / f"{key}{suffix}.json").exists()), None)
+        if file is None:
             abort(404)
-        return send_file(file, as_attachment=True, download_name=f"momentum-{key}.json", mimetype="application/json")
+        return send_file(file, as_attachment=True, download_name=f"momentum-{file.name}", mimetype="application/json")
 
     return app
 

@@ -7,6 +7,17 @@ import pandas as pd
 MA_WINDOWS = (15, 21, 40, 175, 200, 225, 250, 275)
 
 
+def intermediate_momentum(measured):
+    """Réutilise exactement les ancres calendaires natives des rendements."""
+    start = measured.get("returns", {}).get(12, {})
+    end = measured.get("returns", {}).get(6, {})
+    first, last = start.get("start"), end.get("start")
+    return {"start_target": start.get("target"), "end_target": end.get("target"),
+            "start_date": start.get("start_date"), "end_date": end.get("start_date"),
+            "start": first, "end": last,
+            "value": last / first - 1 if first is not None and last is not None else None}
+
+
 def metrics(prices, day, horizons, annualization=252):
     """Le dernier cours et les ancres sont recherchés indépendamment."""
     day = pd.Timestamp(day)

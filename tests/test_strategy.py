@@ -2,13 +2,14 @@ import pandas as pd
 import pytest
 
 from momentum.indicators import metrics
-from momentum.strategy import RULES, classify
+from momentum.strategy import RULES, classify, selection_rules
 
 
 def row(name, raw=.2, gap=.1, issues=None):
     return {"id": name, "name": name, "issues": issues or [],
             "metrics": {"raw": raw, "price": 100. * (1 + gap), "gap": gap, "mm200": 100.,
-                        "mm15": 101., "mm21": 101., "mm175": 100., "mm225": 100., "volatility": .2}}
+                        "mm15": 101., "mm21": 101., "mm175": 100., "mm225": 100., "volatility": .2,
+                        "returns": {6: {"start": 110.}, 12: {"start": 100.}}}}
 
 
 def test_order_and_tie():
@@ -25,13 +26,15 @@ def test_preserved_composite(envelope, horizons, alpha):
     dates = pd.bdate_range("2025-01-01", "2026-03-31")
     prices = pd.Series([100 + i + i % 7 for i in range(len(dates))], index=dates, dtype=float)
     day = dates[-1]
-    measured = metrics(prices, day, RULES[envelope]["months"])
+    # Le composite historique du PER reste celui de la famille secteurs dans I3.
+    measured = metrics(prices, day, selection_rules(envelope, {"family": "sector"})["months"])
     expected = sum(prices.iloc[-1] / prices.asof(day - pd.DateOffset(months=h)) - 1
                    for h in horizons) / len(horizons)
     assert tuple(measured["returns"]) == horizons
     assert measured["raw"] == pytest.approx(expected)
     result = classify(envelope, [{**row("asset"), "metrics": measured}], row("refuge", .03))
-    assert result["rows"][0]["score"] == pytest.approx(expected / measured["volatility"] ** alpha)
+    field = "preselection_score" if envelope == "PER" else "score"
+    assert result["rows"][0][field] == pytest.approx(expected / measured["volatility"] ** alpha)
     assert result["winner"] == "asset"
 
 

@@ -94,7 +94,7 @@ def test_app_start_api_and_archive(tmp_path):
     official = client.post("/api/calculate", json={"mode": "official"}, headers={"X-Local-Token": token})
     assert official.status_code == 200
     assert "cto-btc" in {row["id"] for row in official.json["envelopes"]["CTO"]["rows"]}
-    assert client.get("/api/archive/2026-11-30").json["strategy"] == "I"
+    assert client.get("/api/archive/2026-11-30").json["strategy"] == "I3"
     assert legacy.read_text(encoding="utf-8") == '{"legacy":true}'
     assert client.get("/", headers={"Host": "outside.example"}).status_code == 400
 

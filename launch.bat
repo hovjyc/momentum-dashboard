@@ -12,7 +12,7 @@ if not exist ".venv\Scripts\python.exe" (
     )
     if errorlevel 1 goto failed
 )
-".venv\Scripts\python.exe" -c "import flask, pandas, numpy, yfinance, yaml, exchange_calendars, pytest, tzdata" >nul 2>nul
+".venv\Scripts\python.exe" -c "import flask, pandas, numpy, yfinance, yaml, exchange_calendars, curl_cffi, pytest, tzdata" >nul 2>nul
 if errorlevel 1 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto failed
 set "MOMENTUM_PYTHON=.venv\Scripts\python.exe"
