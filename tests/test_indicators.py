@@ -6,7 +6,7 @@ from momentum.indicators import metrics, portfolio
 from momentum.strategy import score_for
 
 
-@pytest.mark.parametrize("horizon", [1, 3, 6, 9, 12])
+@pytest.mark.parametrize("horizon", [1, 2, 3, 6, 8, 9, 10, 12])
 def test_calendar_months(horizon):
     prices = pd.Series(np.arange(1, 520, dtype=float), index=pd.bdate_range("2022-01-03", periods=519))
     day = pd.Timestamp("2023-08-31")
@@ -14,6 +14,21 @@ def test_calendar_months(horizon):
     start_day = prices.index.asof(day - pd.DateOffset(months=horizon))
     assert report["returns"][horizon]["start_date"] == start_day.date().isoformat()
     assert report["returns"][horizon]["value"] == pytest.approx(prices.asof(day) / prices[start_day] - 1)
+
+
+def test_quote_anchor_does_not_change_explicit_historical_date():
+    prices = pd.Series([100., 110., 130., 200.], index=pd.to_datetime([
+        "2026-11-30", "2026-12-02", "2026-12-31", "2027-01-04"]))
+    historical = metrics(prices, "2027-01-02", (1,))
+    current = metrics(prices, "2027-01-02", (1,), anchor_to_quote=True)
+    assert historical["returns"][1] == {
+        "target": "2026-12-02", "start_date": "2026-12-02", "start": 110.,
+        "end_date": "2026-12-31", "end": 130., "value": pytest.approx(130 / 110 - 1),
+    }
+    assert current["returns"][1] == {
+        "target": "2026-11-30", "start_date": "2026-11-30", "start": 100.,
+        "end_date": "2026-12-31", "end": 130., "value": pytest.approx(.30),
+    }
 
 
 def test_native_windows_and_vol_adjustment():

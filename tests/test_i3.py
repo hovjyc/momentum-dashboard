@@ -1,6 +1,6 @@
 """Règles I3 et cohérence des données transmises à l'interface."""
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 import json
 import re
@@ -11,9 +11,10 @@ import pandas as pd
 import pytest
 
 from app import create_app
-from momentum.data import PARIS
+from momentum.data import PARIS, calendar
+from momentum.dashboard import Dashboard
 from momentum.indicators import intermediate_momentum, metrics
-from momentum.strategy import RULES, classify
+from momentum.strategy import RULES, classify, selection_rules
 
 
 def candidate(name, family="sector", raw=.2, intermediate=.1, volatility=.2):
@@ -150,6 +151,24 @@ def test_api_family_metrics_match_engine_and_chart(populated_app, mode):
     assert response.status_code == 200
     data = response.json
     assert data["strategy"] == "I3"
+    for envelope, group in data["envelopes"].items():
+        for row in group["rows"]:
+            m = row["metrics"]
+            points = data["charts"][row["chart_ids"]["signal"]]["points"]
+            assert (m["date"], m["price"]) == (points[-1]["time"], points[-1]["value"])
+            anchor = pd.Timestamp(m["date"] if mode == "current" else data["day"])
+            horizons = selection_rules(envelope, row)["months"]
+            if row.get("role") == "refuge" and envelope != "CTO":
+                horizons = ()
+            assert set(map(int, m["returns"])) == set(horizons)
+            for month, measurement in m["returns"].items():
+                target = (anchor - pd.DateOffset(months=int(month))).date().isoformat()
+                first = next(point for point in reversed(points) if point["time"] <= target)
+                assert measurement == {
+                    "target": target, "start_date": first["time"], "start": first["value"],
+                    "end_date": m["date"], "end": m["price"],
+                    "value": pytest.approx(m["price"] / first["value"] - 1),
+                }
     per = data["envelopes"]["PER"]
     assert per["winner"] is not None and not per["issues"]
     for row in per["rows"]:
@@ -175,6 +194,46 @@ def test_api_family_metrics_match_engine_and_chart(populated_app, mode):
         assert per["execution"] == "2026-12-02"
         assert data["envelopes"]["PEA"]["execution"] == "2026-12-01"
         assert data["envelopes"]["CTO"]["execution"] == "2026-12-01"
+
+
+@pytest.mark.parametrize("mode", ["current", "official", "historical"])
+def test_uso_year_end_renders_same_dates_and_vote_after_the_market_closes(populated_app, monkeypatch, mode):
+    dashboard = populated_app.extensions["momentum"]
+    dates = calendar("XNYS").sessions_in_range("2025-01-02", "2027-01-04")
+    oil = pd.Series(np.linspace(65., 135., len(dates)), index=dates, name="close")
+    anchors = {
+        1: ("2026-11-30", 137.47000122070312),
+        8: ("2026-04-30", 147.08999633789062),
+        9: ("2026-03-31", 127.25),
+        10: ("2026-02-27", 81.94999694824219),
+        12: ("2025-12-31", 69.16000366210938),
+    }
+    for day, close in anchors.values():
+        oil.loc[day] = close
+    oil.loc[["2026-12-02", "2026-05-01", "2026-04-02", "2026-12-31", "2027-01-04"]] = [
+        145.4600067138672, 142.8000030517578, 137.9199981689453, 136.25, 200.,
+    ]
+    dashboard.save_series("uso", oil.to_csv(index_label="date").encode(), "Yahoo Finance", "2027-01-02")
+    fixture_series = dashboard.series_at
+
+    def series_at(key, cutoff, memo, live=False):
+        if key == "uso":
+            return Dashboard.series_at(dashboard, key, cutoff, memo, live)
+        return fixture_series(key, cutoff, memo, live)
+
+    monkeypatch.setattr(dashboard, "series_at", series_at)
+    report = dashboard.calculate(mode, date(2026, 12, 31), datetime(2027, 1, 2, 12, tzinfo=PARIS))
+    row = next(item for item in report["envelopes"]["CTO"]["rows"] if item["id"] == "cto-oil")
+    assert not row["issues"]
+    for month, (start_date, start) in anchors.items():
+        measurement = row["metrics"]["returns"][month]
+        assert (measurement["start_date"], measurement["end_date"]) == (start_date, "2026-12-31")
+        assert (measurement["start"], measurement["end"]) == (start, 136.25)
+        assert measurement["value"] == pytest.approx(136.25 / start - 1)
+    assert row["metrics"]["returns"][10]["target"] == "2026-02-28"
+    assert row["scores"][9] == pytest.approx(.030926121578348176)
+    point = report["charts"][row["chart_ids"]["signal"]]["points"][-1]
+    assert (point["time"], point["value"]) == ("2026-12-31", 136.25)
 
 
 def test_i_archives_survive_i3_and_remain_downloadable(populated_app):

@@ -18,8 +18,8 @@ def intermediate_momentum(measured):
             "value": last / first - 1 if first is not None and last is not None else None}
 
 
-def metrics(prices, day, horizons, annualization=252):
-    """Le dernier cours et les ancres sont recherchés indépendamment."""
+def metrics(prices, day, horizons, annualization=252, *, anchor_to_quote=False):
+    """Les signaux datés utilisent leur date de référence, l'analyse actuelle la cotation."""
     day = pd.Timestamp(day)
     prices = prices.loc[:day]
     averages = {f"mm{window}": float(prices.iloc[-window:].mean()) if len(prices) >= window else None
@@ -28,13 +28,14 @@ def metrics(prices, day, horizons, annualization=252):
         return {"date": None, "price": None, **averages, "gap": None,
                 "volatility": None, "raw": None, "returns": {}}
     last_date, last_price = prices.index[-1], float(prices.iloc[-1])
+    anchor = last_date if anchor_to_quote else day
     average = averages["mm200"]
     volatility = None
     if len(prices) >= 64:
         volatility = float(np.diff(np.log(prices.iloc[-64:])).std(ddof=1) * np.sqrt(annualization))
     returns = {}
     for months in horizons:
-        target = day - pd.DateOffset(months=months)
+        target = anchor - pd.DateOffset(months=months)
         ix = prices.index.searchsorted(target, side="right") - 1
         start = float(prices.iloc[ix]) if ix >= 0 else None
         returns[months] = {

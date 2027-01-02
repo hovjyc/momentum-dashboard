@@ -71,6 +71,33 @@ function exactNumber(value) {
   return value == null ? "—" : String(value).replace(".", ",");
 }
 
+function returnTooltip(data, currency) {
+  if (!data) return "Rendement indisponible.";
+  const startTarget = data.start_target || data.target;
+  const price = value => value == null ? "—" : [exactNumber(value), currency].filter(Boolean).join(" ");
+  const quotation = (date, value, target) => format.date(date) + " · " + price(value) +
+    (target && target !== date ? " (cible " + format.date(target) + ")" : "");
+  const calculation = data.value == null ? "Rendement indisponible." :
+    exactNumber(data.end) + " / " + exactNumber(data.start) + " − 1 = " + format.percent(data.value);
+  return ["Départ le " + quotation(data.start_date, data.start, startTarget),
+          "Arrivée le " + quotation(data.end_date, data.end, data.end_target), calculation].join("\n");
+}
+
+function compositeTooltip(metrics, months, value, currency) {
+  const returns = months.map(month => metrics.returns[month]);
+  const formula = value == null ? "Composite indisponible." :
+    "(" + returns.map(item => format.percent(item.value)).join(" + ") + ") / " +
+    months.length + " ≈ " + format.percent(value);
+  return [formula, ...months.map((month, index) =>
+    month + " mois\n" + returnTooltip(returns[index], currency))].join("\n\n");
+}
+
+function adjustedTooltip(metrics, months, score, currency) {
+  const composite = compositeTooltip(metrics, months, metrics.raw, currency);
+  return score == null ? composite : composite + "\n\nScore ajusté = " + exactNumber(metrics.raw) +
+    " / " + exactNumber(metrics.volatility) + "^0,25 = " + exactNumber(score);
+}
+
 function selected() {
   const group = result.envelopes[envelope];
   return group.rows.find(row => row.id === assetId) ||
@@ -111,7 +138,14 @@ function renderCards() {
       const {gap, gapLabel} = trendDisplay(name, row.metrics, row);
       const signal = name === "CTO" ? row.votes + "/3 voix" : name === "PER" ?
         "Momentum t−12 → t−6 " + format.percent(row.score) : "Momentum " + format.percent(row.metrics.raw);
-      button.append(element("span", signal + " · " + gapLabel + " " + format.percent(gap), "nums"));
+      const performance = element("span", signal + " · " + gapLabel + " " + format.percent(gap), "nums");
+      if (name === "PER" && row.metrics.intermediate) {
+        performance.title = returnTooltip(row.metrics.intermediate, row.signal_meta.currency);
+      }
+      if (name === "PEA" && row.metrics.raw != null) {
+        performance.title = compositeTooltip(row.metrics, row.selection_rules.months, row.metrics.raw, row.signal_meta.currency);
+      }
+      button.append(performance);
       button.append(element("span", group.reason, "sub"));
       if (group.execution) {
         const label = group.market_execution && group.market_execution !== group.execution ? " · séance du support " +
@@ -175,28 +209,41 @@ function renderTable(row) {
     if (item.id === group.winner) line.classList.add("winner");
     if (item.id === row.id) line.classList.add("active");
     const m = item.metrics;
+    const currency = item.signal_meta.currency;
+    const horizons = item.selection_rules.months;
     appendCell(line, item.name);
     appendCell(line, item.signal_meta.ticker).append(element("small",
       (item.proxy_used ? "Proxy validé · " : "") + item.signal_meta.currency));
     appendCell(line, supportTitle(item)).append(element("small", item.support_meta.ticker));
-    months.forEach(month => appendCell(line, format.percent(m.returns[month]?.value), "num"));
+    months.forEach(month => {
+      const measurement = m.returns[month];
+      appendCell(line, format.percent(measurement?.value), "num").title = returnTooltip(measurement, currency);
+    });
     if (voters) {
       for (const month of voters) {
         const score = item.scores[month];
-        appendCell(line, format.percent(score), "num " + metricClass(score))
-          .append(element("small", "Rang " + format.number(item.ranks[month])));
+        const vote = appendCell(line, format.percent(score), "num " + metricClass(score));
+        vote.title = compositeTooltip(m, [1, month], score, currency);
+        vote.append(element("small", "Rang " + format.number(item.ranks[month])));
       }
       appendCell(line, format.number(item.votes), "num");
     } else if (per) {
-      appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw))
-        .append(element("small", item.role === "refuge" ? "Refuge" :
-          (item.family === "index" ? "Indice · " : "Secteur · ") + item.selection_rules.months.join("/") + " mois"));
-      appendCell(line, item.family === "index" ? format.number(item.preselection_score) : "—", "num");
-      appendCell(line, format.percent(item.score), "num " + metricClass(item.score));
+      const composite = appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw));
+      if (item.role !== "refuge") composite.title = compositeTooltip(m, horizons, m.raw, currency);
+      composite.append(element("small", item.role === "refuge" ? "Refuge" :
+        (item.family === "index" ? "Indice · " : "Secteur · ") + horizons.join("/") + " mois"));
+      const score = appendCell(line, item.family === "index" ? format.number(item.preselection_score) : "—", "num");
+      if (item.family === "index") score.title = adjustedTooltip(m, horizons, item.preselection_score, currency);
+      appendCell(line, format.percent(item.score), "num " + metricClass(item.score)).title =
+        returnTooltip(m.intermediate, currency);
       appendCell(line, format.number(item.final_rank), "num");
     } else {
-      appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw));
-      if (envelope === "PEA") appendCell(line, format.number(item.score), "num");
+      const composite = appendCell(line, format.percent(m.raw), "num " + metricClass(m.raw));
+      const score = appendCell(line, format.number(item.score), "num");
+      if (item.role !== "refuge") {
+        composite.title = compositeTooltip(m, horizons, m.raw, currency);
+        score.title = adjustedTooltip(m, horizons, item.score, currency);
+      }
     }
     appendCell(line, format.number(m.price), "num");
     const {values, gap, windows: itemWindows} = trendDisplay(envelope, m, item);
@@ -360,8 +407,9 @@ function renderDetails(row) {
   for (const [month, data] of returns) {
     const line = element("tr");
     [month + " m", format.date(data.target), format.date(data.start_date), exactNumber(data.start),
-     format.date(data.end_date), exactNumber(data.end), format.percent(data.value)]
+     format.date(data.end_date), exactNumber(data.end)]
       .forEach(label => appendCell(line, label));
+    appendCell(line, format.percent(data.value)).title = returnTooltip(data, row.signal_meta.currency);
     body.append(line);
   }
   table.append(header, body);

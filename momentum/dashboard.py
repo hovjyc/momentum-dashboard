@@ -235,7 +235,6 @@ class Dashboard:
         target = asset["signal"]
         key = target
         live = mode == "current"
-        history_start = pd.Timestamp(day) - pd.DateOffset(months=12)
         rules = selection_rules(envelope, asset)
         minimum = max(period for period in rules["trend"] if period is not None)
         if key == "eafe":
@@ -245,8 +244,8 @@ class Dashboard:
         if asset.get("alternative"):
             alternative = asset["alternative"]
             other, details, warnings = self.series_at(alternative, cutoff, memo, live)
-            if (not warnings and len(other) >= minimum and other.index[0] <= history_start and
-                    (prices.empty or issues or len(prices) < minimum or prices.index[0] > history_start
+            if (not warnings and has_history(other, day, minimum, live) and
+                    (issues or not has_history(prices, day, minimum, live)
                      or other.index[-1] > prices.index[-1])):
                 key, prices, metadata, issues = alternative, other, details, warnings
         proxy = asset.get("proxy")
@@ -258,11 +257,11 @@ class Dashboard:
             other, details, warnings = self.series_at(proxy, cutoff, memo, live)
             # Une autorisation Yahoo ne couvre pas un futur import CSV privé.
             proxy_source_ok = details.get("source", "").startswith("Yahoo Finance")
-            needs_proxy = prices.empty or issues or prices.index[0] > history_start or len(prices) < minimum
+            needs_proxy = issues or not has_history(prices, day, minimum, live)
             if needs_proxy or approved:
                 candidate = {**proxy_spec, "id": proxy, "target": target, "approved": approved,
                              "has_history": len(other) > 0}
-                if needs_proxy and len(other) and approved and proxy_source_ok and not warnings and len(other) >= minimum and other.index[0] <= history_start:
+                if needs_proxy and approved and proxy_source_ok and not warnings and has_history(other, day, minimum, live):
                     key, prices, metadata, issues = proxy, other, details, warnings
         spec = self.specs[key]
         warnings = list(issues)
@@ -276,7 +275,7 @@ class Dashboard:
         if launch and mode == "official":
             retrospective = None
         compare_months = () if is_refuge and envelope != "CTO" else rules["months"]
-        m = metrics(prices, day, compare_months)
+        m = metrics(prices, day, compare_months, anchor_to_quote=live)
         if envelope == "CTO":
             # Le douzième mois contrôle la couverture, les trois scores sont calculés séparément.
             m["raw"] = None
@@ -340,6 +339,13 @@ class Dashboard:
                         charts[key] = result["charts"][key]
         snapshot = {key: value for key, value in result.items() if key != "chart_preferences"}
         save_json(path, {**snapshot, "envelopes": archived, "charts": charts})
+
+
+def has_history(prices, day, minimum, live):
+    if len(prices) < minimum:
+        return False
+    anchor = prices.index[-1] if live else pd.Timestamp(day)
+    return prices.index[0] <= anchor - pd.DateOffset(months=12)
 
 
 def same_index_levels(primary, secondary):

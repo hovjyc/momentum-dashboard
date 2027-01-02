@@ -11,6 +11,8 @@ Un tableau de bord pour consulter les actifs sélectionnés par la stratégie **
 
 **Signal incomplet** indique que les données ne permettent pas de conclure : consulter le détail de l’actif concerné.
 
+Les horizons de momentum sont exprimés en mois calendaires. En **Analyse actuelle**, ils partent de la date du dernier cours du signal. Le **Signal mensuel officiel** et l’**Historique** utilisent la date du signal ou la date demandée. Survoler un rendement pour voir les dates, les cours et son calcul.
+
 ## Stratégie I3
 
 I3 sélectionne chaque mois les actifs dont la dynamique de prix est favorable. Le signal officiel utilise la dernière séance de Paris du mois précédent. Un rendement mesure la variation du prix sur une période ; une moyenne mobile sert à vérifier la tendance.
